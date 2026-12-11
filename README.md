@@ -1,3 +1,16 @@
+# LocalSend + Fluffy (File Manager & File Transfer App)
+
+This repository combines **LocalSend** (cross-platform offline local Wi-Fi file transfer) with **Fluffy** ([mlm-games/Fluffy](https://github.com/mlm-games/Fluffy)) file manager & archive explorer capabilities in a unified app.
+
+### Added Features
+- **Integrated File Manager Tab (`Files`)**: Browse Internal Storage, Downloads, Documents, Media folders, and removable SD/USB storage with list/grid views, sorting, hidden-file toggle, and Android 11+ All Files Access prompt.
+- **Fluffy Archive Explorer**: Open `.zip`, `.apk`, `.jar`, `.tar`, `.tar.gz` / `.tgz`, `.tar.bz2` / `.tbz2`, and `.tar.xz` / `.txz` archives like folders, search inside archives, extract all or selected entries with Zip Slip path-traversal protection, and create standard or AES-256 password-encrypted ZIP archives.
+- **Direct Transfer Integration**: One-tap **Send via LocalSend** for single files, folders, multi-selections, or files directly inside archives.
+- **File Management Tools**: Recursive subfolder search (matching files and folders), copy/move/paste clipboard bar, rename, create folder, delete, and properties inspector with SHA-256 checksums.
+- **Automated Release APK Workflow (`v1.0`)**: `.github/workflows/release_apk.yml` automatically builds universal and split-per-ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`) signed Android release APKs and publishes GitHub Releases on `v*` tags or manual workflow dispatch.
+
+---
+
 # LocalSend
 
 [![CI status][ci-badge]][ci-workflow]
