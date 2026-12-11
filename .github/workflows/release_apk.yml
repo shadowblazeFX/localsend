@@ -95,12 +95,15 @@ jobs:
                 name = "GoogleMavenCentralMirror"
                 url = mirrorUri
               }
+              gradlePluginPortal()
+              google()
             }
             settings.dependencyResolutionManagement.repositories {
               maven {
                 name = "GoogleMavenCentralMirror"
                 url = mirrorUri
               }
+              google()
             }
           }
           settingsEvaluated { settings ->
