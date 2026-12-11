@@ -77,11 +77,44 @@ jobs:
           EOK
           fi
 
+      - name: Configure Gradle Maven Central mirror (avoid 429 rate limits)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOI' > ~/.gradle/init.d/maven-mirror.gradle
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2"
+          settingsEvaluated { settings ->
+            settings.pluginManagement {
+              repositories {
+                maven { url mirrorUrl }
+                google()
+                gradlePluginPortal()
+              }
+            }
+          }
+          allprojects {
+            buildscript {
+              repositories {
+                maven { url mirrorUrl }
+                google()
+                mavenCentral()
+              }
+            }
+            repositories {
+              maven { url mirrorUrl }
+              google()
+              mavenCentral()
+            }
+          }
+          EOI
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Install Flutter
         uses: subosito/flutter-action@v2
