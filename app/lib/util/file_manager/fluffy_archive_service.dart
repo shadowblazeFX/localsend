@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -22,7 +23,7 @@ class FluffyArchiveEntry {
 }
 
 /// Archive inspection, virtual folder navigation, extraction, and creation
-/// inspired by mlm-games/Fluffy with path-traversal protection.
+/// inspired by mlm-games/Fluffy with path-traversal protection and background isolate execution.
 class FluffyArchiveService {
   static const List<String> supportedExtensions = [
     '.zip',
@@ -52,34 +53,36 @@ class FluffyArchiveService {
     return lower.endsWith('.zip') || lower.endsWith('.apk') || lower.endsWith('.jar');
   }
 
-  /// Decodes a supported archive file into an in-memory [Archive].
+  /// Decodes a supported archive file into an in-memory [Archive] on a background isolate.
   static Future<Archive> decodeArchiveFile(
     String archivePath, {
     String? password,
   }) async {
-    final bytes = await File(archivePath).readAsBytes();
-    final lower = archivePath.toLowerCase();
+    return Isolate.run(() {
+      final bytes = File(archivePath).readAsBytesSync();
+      final lower = archivePath.toLowerCase();
 
-    if (lower.endsWith('.zip') || lower.endsWith('.apk') || lower.endsWith('.jar')) {
-      return ZipDecoder().decodeBytes(bytes, password: password);
-    }
-    if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
-      final tarBytes = GZipDecoder().decodeBytes(bytes);
-      return TarDecoder().decodeBytes(tarBytes);
-    }
-    if (lower.endsWith('.tar.bz2') || lower.endsWith('.tbz2')) {
-      final tarBytes = BZip2Decoder().decodeBytes(bytes);
-      return TarDecoder().decodeBytes(tarBytes);
-    }
-    if (lower.endsWith('.tar.xz') || lower.endsWith('.txz')) {
-      final tarBytes = XZDecoder().decodeBytes(bytes);
-      return TarDecoder().decodeBytes(tarBytes);
-    }
-    if (lower.endsWith('.tar')) {
-      return TarDecoder().decodeBytes(bytes);
-    }
+      if (lower.endsWith('.zip') || lower.endsWith('.apk') || lower.endsWith('.jar')) {
+        return ZipDecoder().decodeBytes(bytes, password: password);
+      }
+      if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
+        final tarBytes = GZipDecoder().decodeBytes(bytes);
+        return TarDecoder().decodeBytes(tarBytes);
+      }
+      if (lower.endsWith('.tar.bz2') || lower.endsWith('.tbz2')) {
+        final tarBytes = BZip2Decoder().decodeBytes(bytes);
+        return TarDecoder().decodeBytes(tarBytes);
+      }
+      if (lower.endsWith('.tar.xz') || lower.endsWith('.txz')) {
+        final tarBytes = XZDecoder().decodeBytes(bytes);
+        return TarDecoder().decodeBytes(tarBytes);
+      }
+      if (lower.endsWith('.tar')) {
+        return TarDecoder().decodeBytes(bytes);
+      }
 
-    throw UnsupportedError('Unsupported archive format: ${p.basename(archivePath)}');
+      throw UnsupportedError('Unsupported archive format: ${p.basename(archivePath)}');
+    });
   }
 
   /// Lists immediate children of [innerFolder] (empty string for archive root).
@@ -256,45 +259,47 @@ class FluffyArchiveService {
     return extractedCount;
   }
 
-  /// Creates a ZIP archive (optionally AES-256 encrypted with [password])
-  /// from the given file and directory paths.
+  /// Creates a ZIP archive (optionally AES-256 encrypted with [password]) on a background isolate.
   static Future<File> createZipArchive({
     required List<String> sourcePaths,
     required String outputZipPath,
     String? password,
   }) async {
-    final archive = Archive();
+    await Isolate.run(() {
+      final archive = Archive();
 
-    for (final sourcePath in sourcePaths) {
-      final entityType = await FileSystemEntity.type(sourcePath);
-      if (entityType == FileSystemEntityType.file) {
-        final file = File(sourcePath);
-        final bytes = await file.readAsBytes();
-        archive.addFile(ArchiveFile.bytes(p.basename(sourcePath), bytes));
-      } else if (entityType == FileSystemEntityType.directory) {
-        final rootName = p.basename(sourcePath);
-        final dir = Directory(sourcePath);
-        await for (final entity in dir.list(recursive: true, followLinks: false)) {
-          final rel = p.relative(entity.path, from: sourcePath).replaceAll('\\', '/');
-          final archiveName = '$rootName/$rel';
-          if (entity is Directory) {
-            archive.addFile(ArchiveFile.directory('$archiveName/'));
-          } else if (entity is File) {
-            final bytes = await entity.readAsBytes();
-            archive.addFile(ArchiveFile.bytes(archiveName, bytes));
+      for (final sourcePath in sourcePaths) {
+        final entityType = FileSystemEntity.typeSync(sourcePath);
+        if (entityType == FileSystemEntityType.file) {
+          final file = File(sourcePath);
+          final bytes = file.readAsBytesSync();
+          archive.addFile(ArchiveFile.bytes(p.basename(sourcePath), bytes));
+        } else if (entityType == FileSystemEntityType.directory) {
+          final rootName = p.basename(sourcePath);
+          final dir = Directory(sourcePath);
+          for (final entity in dir.listSync(recursive: true, followLinks: false)) {
+            final rel = p.relative(entity.path, from: sourcePath).replaceAll('\\', '/');
+            final archiveName = '$rootName/$rel';
+            if (entity is Directory) {
+              archive.addFile(ArchiveFile.directory('$archiveName/'));
+            } else if (entity is File) {
+              final bytes = entity.readAsBytesSync();
+              archive.addFile(ArchiveFile.bytes(archiveName, bytes));
+            }
           }
         }
       }
-    }
 
-    final cleanPassword = password != null && password.isNotEmpty ? password : null;
-    final encoder = ZipEncoder(password: cleanPassword);
-    final encoded = encoder.encode(archive);
+      final cleanPassword = password != null && password.isNotEmpty ? password : null;
+      final encoder = ZipEncoder(password: cleanPassword);
+      final encoded = encoder.encode(archive);
 
-    final outFile = File(outputZipPath);
-    await outFile.parent.create(recursive: true);
-    await outFile.writeAsBytes(encoded, flush: true);
-    return outFile;
+      final outFile = File(outputZipPath);
+      outFile.parent.createSync(recursive: true);
+      outFile.writeAsBytesSync(encoded, flush: true);
+    });
+
+    return File(outputZipPath);
   }
 
   static String _normalizeInnerPath(String raw) {

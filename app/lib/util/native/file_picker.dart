@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,7 @@ import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/apk_picker_page.dart';
+import 'package:localsend_app/pages/fluffy_picker_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/determine_image_type.dart';
@@ -144,13 +146,53 @@ class PickFileAction extends AsyncGlobalAction {
 }
 
 Future<void> _pickFiles(BuildContext context, Ref ref) async {
-  if (checkPlatform([TargetPlatform.android])) {
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    final picked = await FluffyPickerPage.pickFiles(
+      context,
+      title: t.sendTab.picker.file,
+    );
+    if (picked == null) {
+      return;
+    }
+    if (!picked.fallbackToSystemPicker) {
+      if (picked.filePaths.isEmpty) return;
+      if (context.mounted) {
+        unawaited(
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => const LoadingDialog(),
+          ),
+        );
+      }
+      try {
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(
+              AddFilesAction(
+                files: picked.filePaths.map((p) => File(p)),
+                converter: CrossFileConverters.convertFile,
+              ),
+            );
+      } catch (e) {
+        _logger.warning('Failed to add files from Fluffy picker', e);
+      } finally {
+        if (Routerino.context.mounted) {
+          Routerino.context.popUntilRoot();
+        }
+      }
+      return;
+    }
+  }
+
+  if (checkPlatform([TargetPlatform.android]) && context.mounted) {
     // On android, the files are copied to the cache which takes some time.
-    // ignore: unawaited_futures
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const LoadingDialog(),
+    unawaited(
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const LoadingDialog(),
+      ),
     );
   }
   try {
@@ -183,7 +225,6 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
       _logger.info('User canceled file picker');
       return;
     }
-
     // ignore: use_build_context_synchronously
     await showDialog(context: context, builder: (_) => const NoPermissionDialog());
     _logger.warning('Failed to pick files', e);
@@ -194,6 +235,45 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
 }
 
 Future<void> _pickFolder(BuildContext context, Ref ref) async {
+  if (!context.mounted) {
+    return;
+  }
+
+  final picked = await FluffyPickerPage.pickDirectory(
+    context,
+    title: t.sendTab.picker.folder,
+  );
+  if (picked == null) {
+    return;
+  }
+
+  if (!picked.fallbackToSystemPicker) {
+    final directoryPath = picked.directoryPath;
+    if (directoryPath == null) return;
+    if (context.mounted) {
+      unawaited(
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => const LoadingDialog(),
+        ),
+      );
+    }
+    try {
+      await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath));
+    } catch (e) {
+      _logger.warning('Failed to add directory from Fluffy picker', e);
+      if (context.mounted) {
+        await showDialog(context: context, builder: (_) => const NoPermissionDialog());
+      }
+    } finally {
+      if (Routerino.context.mounted) {
+        Routerino.context.popUntilRoot();
+      }
+    }
+    return;
+  }
+
   if (checkPlatform([TargetPlatform.android])) {
     try {
       await Permission.storage.request();
@@ -206,11 +286,12 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
     return;
   }
 
-  // ignore: unawaited_futures
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => const LoadingDialog(),
+  unawaited(
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const LoadingDialog(),
+    ),
   );
   await sleepAsync(200); // Wait for the dialog to be shown
   try {
@@ -221,7 +302,7 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
         await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
       }
     } else {
-      final directoryPath = await pickDirectoryPath();
+      final directoryPath = await pickDirectoryPathSystem();
       if (directoryPath != null) {
         await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath));
       }
@@ -232,7 +313,6 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
       _logger.info('User canceled file picker');
       return;
     }
-
     _logger.warning('Failed to pick directory', e);
     // ignore: use_build_context_synchronously
     await showDialog(context: context, builder: (_) => const NoPermissionDialog());

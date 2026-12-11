@@ -1,4 +1,4 @@
-name: Release APK v1.0
+name: Release APK
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag name (e.g. v1.0)'
+        description: 'Release tag name (e.g. v1.2)'
         required: true
-        default: 'v1.0'
+        default: 'v1.2'
         type: string
       publish_release:
         description: 'Publish GitHub Release with APKs'
@@ -39,7 +39,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
           else
-            TAG="v1.0"
+            TAG="v1.2"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Release tag: $TAG"
@@ -156,7 +156,7 @@ jobs:
 
       - name: Analyze File Manager integration
         working-directory: app
-        run: flutter analyze lib/pages/home_page.dart lib/pages/tabs/files_tab.dart lib/util/file_manager/
+        run: flutter analyze lib/pages/home_page.dart lib/pages/fluffy_picker_page.dart lib/pages/tabs/files_tab.dart lib/pages/tabs/settings_tab.dart lib/pages/receive_options_page.dart lib/provider/files_tab_provider.dart lib/util/file_manager/ lib/util/native/pick_directory_path.dart lib/util/native/open_folder.dart lib/util/native/file_picker.dart
 
       - name: Build Universal Release APK
         working-directory: app
@@ -192,6 +192,12 @@ jobs:
             ## LocalSend + Fluffy ${{ steps.meta.outputs.tag }}
 
             Combined **Local File Transfer (LocalSend)** + **File Manager & Archive Explorer (Fluffy)** for Android phones, tablets, and Android TV.
+
+            ### What's New in ${{ steps.meta.outputs.tag }}
+            - **Built-in Fluffy Folder & File Picker**: "Save to folder" in Settings & Receive Options, plus Send File/Folder pickers now open directly inside Fluffy — no external file manager app required!
+            - **Built-in Open Folder**: Tapping "Open folder" or "Show in folder" after receiving files opens the destination folder directly inside the Fluffy **Files** tab with the received file highlighted.
+            - **Android Back Navigation & Background Archive Isolates**: Pressing Back inside Fluffy navigates up folders/archives instead of exiting the app, and archive decode/ZIP creation runs in background Dart isolates.
+            - **Writability Check & Permissions**: Verifies write access when selecting custom Save to folder destinations and prompts for Android 11+ All Files Access cleanly.
 
             ### Highlights
             - **Integrated Files Tab**: Browse internal storage, Downloads, Documents, Media folders, and removable SD storage.

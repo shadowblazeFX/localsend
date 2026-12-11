@@ -6,6 +6,7 @@ import 'package:localsend_app/model/persistence/color_mode.dart';
 import 'package:localsend_app/pages/about/about_page.dart';
 import 'package:localsend_app/pages/changelog_page.dart';
 import 'package:localsend_app/pages/donation/donation_page.dart';
+import 'package:localsend_app/pages/fluffy_picker_page.dart';
 import 'package:localsend_app/pages/settings/network_interfaces_page.dart';
 import 'package:localsend_app/pages/tabs/settings_tab_controller.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
@@ -225,7 +226,16 @@ class SettingsTab extends StatelessWidget {
                         foregroundColor: Theme.of(context).colorScheme.onSurface,
                       ),
                       onPressed: () async {
-                        if (vm.settings.destination != null) {
+                        final result = await FluffyPickerPage.pickDirectory(
+                          context,
+                          title: t.settingsTab.receive.destination,
+                          initialPath: vm.settings.destination,
+                          requireWritable: true,
+                          allowResetToDefault: vm.settings.destination != null,
+                        );
+                        if (result == null) return;
+
+                        if (result.resetToDefault) {
                           await ref.notifier(settingsProvider).setDestination(null);
                           if (defaultTargetPlatform == TargetPlatform.macOS) {
                             await removeExistingDestinationAccess();
@@ -233,7 +243,9 @@ class SettingsTab extends StatelessWidget {
                           return;
                         }
 
-                        final directory = await pickDirectoryPath();
+                        final String? directory = result.fallbackToSystemPicker
+                            ? await pickDirectoryPathSystem()
+                            : result.directoryPath;
                         if (directory != null) {
                           if (defaultTargetPlatform == TargetPlatform.macOS) {
                             await persistDestinationFolderAccess(directory);
@@ -243,7 +255,12 @@ class SettingsTab extends StatelessWidget {
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Text(vm.settings.destination ?? t.settingsTab.receive.downloads, style: Theme.of(context).textTheme.titleMedium),
+                        child: Text(
+                          vm.settings.destination ?? t.settingsTab.receive.downloads,
+                          style: Theme.of(context).textTheme.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ),

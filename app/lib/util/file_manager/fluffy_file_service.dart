@@ -125,6 +125,23 @@ class FluffyFileService {
     return getDefaultDestinationDirectory();
   }
 
+  /// Checks whether [dirPath] can actually be written to (e.g., before setting as receive destination).
+  static Future<bool> isDirectoryWritable(String dirPath) async {
+    final probe = File(p.join(dirPath, '.localsend_fluffy_write_test_${DateTime.now().microsecondsSinceEpoch}'));
+    try {
+      await probe.writeAsBytes(const <int>[], flush: true);
+      await probe.delete();
+      return true;
+    } catch (_) {
+      try {
+        if (await probe.exists()) {
+          await probe.delete();
+        }
+      } catch (_) {}
+      return false;
+    }
+  }
+
   static Future<List<FluffyFileItem>> listDirectory(
     String dirPath, {
     required FileSortField sortField,
@@ -238,19 +255,26 @@ class FluffyFileService {
 
   static Future<Directory> createDirectory(String parentPath, String folderName) async {
     final cleanName = folderName.trim();
-    if (cleanName.isEmpty || cleanName.contains('/') || cleanName.contains('\\')) {
+    if (cleanName.isEmpty || cleanName == '.' || cleanName == '..' || cleanName.contains('/') || cleanName.contains('\\')) {
       throw const FormatException('Invalid folder name');
     }
-    final dir = Directory(p.join(parentPath, cleanName));
-    return dir.create(recursive: true);
+    final targetPath = p.join(parentPath, cleanName);
+    if (await FileSystemEntity.type(targetPath) != FileSystemEntityType.notFound) {
+      throw FileSystemException('An item named "$cleanName" already exists', targetPath);
+    }
+    return Directory(targetPath).create(recursive: true);
   }
 
   static Future<void> renameEntity(String sourcePath, String newName) async {
     final cleanName = newName.trim();
-    if (cleanName.isEmpty || cleanName.contains('/') || cleanName.contains('\\')) {
+    if (cleanName.isEmpty || cleanName == '.' || cleanName == '..' || cleanName.contains('/') || cleanName.contains('\\')) {
       throw const FormatException('Invalid name');
     }
     final targetPath = p.join(p.dirname(sourcePath), cleanName);
+    if (p.equals(sourcePath, targetPath)) return;
+    if (await FileSystemEntity.type(targetPath) != FileSystemEntityType.notFound) {
+      throw FileSystemException('An item named "$cleanName" already exists', targetPath);
+    }
     final type = await FileSystemEntity.type(sourcePath);
     if (type == FileSystemEntityType.directory) {
       await Directory(sourcePath).rename(targetPath);

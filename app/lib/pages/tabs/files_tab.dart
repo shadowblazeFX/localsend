@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
+import 'package:localsend_app/provider/files_tab_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/file_manager/fluffy_archive_service.dart';
 import 'package:localsend_app/util/file_manager/fluffy_file_service.dart';
@@ -57,6 +58,10 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
   final Set<String> _selectedPaths = <String>{};
   List<String> _clipboardPaths = const [];
   _ClipboardMode? _clipboardMode;
+
+  // External open-folder request tracking
+  int _lastNavRequestId = 0;
+  String? _highlightedFileName;
 
   // Fluffy Archive virtual browsing mode
   String? _openedArchivePath;
@@ -779,7 +784,33 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
     final inArchive = _openedArchive != null;
     final hasSelection = inArchive ? _selectedArchiveEntries.isNotEmpty : _selectedPaths.isNotEmpty;
 
-    return Column(
+    final navReq = context.watch(filesTabNavProvider);
+    if (navReq != null && navReq.requestId != _lastNavRequestId) {
+      _lastNavRequestId = navReq.requestId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          _highlightedFileName = navReq.highlightFileName;
+        });
+        if (Directory(navReq.path).existsSync()) {
+          unawaited(_loadDirectory(navReq.path));
+        }
+      });
+    }
+
+    final canGoBackInsideTab = inArchive ||
+        (_currentPath.isNotEmpty &&
+            p.dirname(_currentPath) != _currentPath &&
+            !(checkPlatform([TargetPlatform.android]) && _currentPath == '/storage/emulated/0'));
+
+    return PopScope(
+      canPop: !canGoBackInsideTab,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && canGoBackInsideTab) {
+          unawaited(_navigateUp());
+        }
+      },
+      child: Column(
       children: [
         // Top Header & Controls
         Padding(
@@ -1173,9 +1204,19 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
                             const SizedBox(height: 12),
                             Text(_error!, textAlign: TextAlign.center),
                             const SizedBox(height: 16),
-                            FilledButton.tonal(
-                              onPressed: () => unawaited(_loadDirectory(_currentPath)),
-                              child: const Text('Retry'),
+                            Wrap(
+                              spacing: 12,
+                              children: [
+                                if (_needsAllFilesPermission)
+                                  FilledButton(
+                                    onPressed: () => unawaited(_requestStoragePermission()),
+                                    child: const Text('Grant All Files Access'),
+                                  ),
+                                FilledButton.tonal(
+                                  onPressed: () => unawaited(_loadDirectory(_currentPath)),
+                                  child: const Text('Retry'),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -1186,6 +1227,7 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
                       : _buildFileList(context),
         ),
       ],
+    ),
     );
   }
 
@@ -1268,11 +1310,12 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
       itemBuilder: (context, index) {
         final item = items[index];
         final selected = _selectedPaths.contains(item.path);
+        final highlighted = _highlightedFileName != null && item.name == _highlightedFileName;
         final isArchive = !item.isDirectory && FluffyArchiveService.isSupportedArchive(item.name);
 
         return ListTile(
-          selected: selected,
-          selectedTileColor: colorScheme.primaryContainer.withValues(alpha: 0.35),
+          selected: selected || highlighted,
+          selectedTileColor: (selected ? colorScheme.primaryContainer : colorScheme.tertiaryContainer).withValues(alpha: 0.35),
           leading: CircleAvatar(
             backgroundColor: selected
                 ? colorScheme.primary
