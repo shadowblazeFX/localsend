@@ -89,9 +89,35 @@ jobs:
               }
             }
           }
+          beforeSettings { settings ->
+            settings.pluginManagement.repositories {
+              maven {
+                name = "GoogleMavenCentralMirror"
+                url = mirrorUri
+              }
+            }
+            settings.dependencyResolutionManagement.repositories {
+              maven {
+                name = "GoogleMavenCentralMirror"
+                url = mirrorUri
+              }
+            }
+          }
           settingsEvaluated { settings ->
-            redirectCentral(settings.pluginManagement.repositories)
-            redirectCentral(settings.dependencyResolutionManagement.repositories)
+            def pmRepos = settings.pluginManagement.repositories
+            def pmMirror = pmRepos.findByName("GoogleMavenCentralMirror")
+            if (pmMirror != null) {
+              pmRepos.remove(pmMirror)
+              pmRepos.addFirst(pmMirror)
+            }
+            redirectCentral(pmRepos)
+            def drmRepos = settings.dependencyResolutionManagement.repositories
+            def drmMirror = drmRepos.findByName("GoogleMavenCentralMirror")
+            if (drmMirror != null) {
+              drmRepos.remove(drmMirror)
+              drmRepos.addFirst(drmMirror)
+            }
+            redirectCentral(drmRepos)
           }
           allprojects {
             redirectCentral(buildscript.repositories)
