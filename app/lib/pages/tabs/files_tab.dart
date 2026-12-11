@@ -1050,7 +1050,7 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               scrollDirection: Axis.horizontal,
               itemCount: _shortcuts.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
                 final shortcut = _shortcuts[index];
                 final isActive = p.equals(_currentPath, shortcut.path);
@@ -1264,7 +1264,7 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 4),
       itemCount: items.length,
-      separatorBuilder: (_, __) => const Divider(height: 1, indent: 68),
+      separatorBuilder: (_, _) => const Divider(height: 1, indent: 68),
       itemBuilder: (context, index) {
         final item = items[index];
         final selected = _selectedPaths.contains(item.path);
@@ -1355,7 +1355,7 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 4),
       itemCount: entries.length,
-      separatorBuilder: (_, __) => const Divider(height: 1, indent: 68),
+      separatorBuilder: (_, _) => const Divider(height: 1, indent: 68),
       itemBuilder: (context, index) {
         final entry = entries[index];
         final selected = _selectedArchiveEntries.contains(entry.fullPath);
