@@ -11,7 +11,6 @@ import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
-import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/favorites.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
@@ -19,7 +18,6 @@ import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
 import 'package:localsend_app/widget/list_tile/device_list_tile.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
-import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/session_status.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -180,7 +178,13 @@ class SendTab extends StatelessWidget {
                         .map(
                           (m) => PopupMenuItem(
                             value: m,
-                            child: Text(m.humanName),
+                            child: Text(
+                              switch (m) {
+                                SendMode.single => t.sendTab.sendModes.single,
+                                SendMode.multiple => t.sendTab.sendModes.multiple,
+                                SendMode.link => t.sendTab.sendModes.link,
+                              },
+                            ),
                           ),
                         )
                         .toList(),
@@ -263,8 +267,8 @@ class SendTab extends StatelessWidget {
                         isFavorite: favoriteEntry != null,
                         nameOverride: favoriteEntry?.alias,
                         info: info,
-                        onFavoriteTap: () async {
-                          await ref.notifier(settingsProvider).setFavorite(device: device, alias: favoriteEntry == null ? device.alias : null);
+                        onDetailsTap: () async {
+                          await context.push(() => DeviceDetailsPage(device: device));
                         },
                         onTap: () async {
                           if (vm.sendMode == SendMode.multiple) {
@@ -272,9 +276,6 @@ class SendTab extends StatelessWidget {
                           } else {
                             await vm.onTapDevice(context, device);
                           }
-                        },
-                        onInfoTap: () async {
-                          await context.push(() => DeviceDetailsPage(device: device));
                         },
                       );
                     },

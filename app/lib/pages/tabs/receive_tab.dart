@@ -238,9 +238,9 @@ class _ReceiveTabState extends State<ReceiveTab> with Refena {
         );
   }
 
-  void _showNetworkInfoSheet(BuildContext context, ServerState? serverState, List<String> localIps) {
+  Future<void> _showNetworkInfoSheet(BuildContext context, ServerState? serverState, List<String> localIps) async {
     final theme = Theme.of(context);
-    showModalBottomSheet<void>(
+    await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => Padding(
@@ -397,7 +397,7 @@ class _ReceiveTabState extends State<ReceiveTab> with Refena {
                 IconButton(
                   tooltip: 'Network Info',
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => _showNetworkInfoSheet(context, serverState, localIps),
+                  onPressed: () async => _showNetworkInfoSheet(context, serverState, localIps),
                   icon: const Icon(Icons.info_outline_rounded, size: 21),
                 ),
               ],

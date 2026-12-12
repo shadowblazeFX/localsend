@@ -144,11 +144,13 @@ final sendTabVmProvider = ViewProvider((ref) {
       }
     },
     onTapDevice: (context, device) async {
-      var files = selectedFiles;
+      var files = ref.read(selectedSendingFilesProvider);
       if (files.isEmpty) {
-        await AddFileDialog.open(
-          context: context,
-          options: pickerOptions,
+        await ref.global.dispatchAsync(
+          PickFileAction(
+            option: FilePickerOption.file,
+            context: context,
+          ),
         );
       }
 

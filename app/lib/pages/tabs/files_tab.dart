@@ -262,6 +262,46 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
     });
   }
 
+  Future<void> _extractOpenedArchive({bool onlySelected = false}) async {
+    final archive = _openedArchive;
+    final archivePath = _openedArchivePath;
+    if (archive == null || archivePath == null) return;
+
+    final defaultFolderName = p.basenameWithoutExtension(archivePath);
+    final folderName = await _promptTextDialog(
+      title: onlySelected ? 'Extract Selected Entries' : 'Extract Archive',
+      label: 'Destination folder name',
+      initialValue: defaultFolderName,
+      confirmLabel: 'Extract',
+    );
+    if (folderName == null || folderName.trim().isEmpty) return;
+
+    setState(() {
+      _busy = true;
+    });
+
+    try {
+      final destDir = FluffyFileService.uniqueTargetPath(_currentPath, folderName.trim());
+      final count = await FluffyArchiveService.extractArchive(
+        archive: archive,
+        destinationDir: destDir,
+        selectedPaths: onlySelected ? _selectedArchiveEntries : null,
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+      });
+      _showSnack('Extracted $count file(s) to ${p.basename(destDir)}');
+      await _loadDirectory(_currentPath, clearHighlight: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+      });
+      _showSnack('Extraction failed: $e');
+    }
+  }
+
   Future<void> _extractArchiveFileDirectly(String archivePath) async {
     setState(() {
       _busy = true;
