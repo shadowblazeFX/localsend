@@ -21,7 +21,12 @@
     native <methods>;
 }
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Ignore optional Play Core deferred component & compile-only annotations referenced by Flutter
+-dontwarn com.google.android.play.core.**
 -dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.j2objc.annotations.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
 -dontwarn javax.annotation.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
