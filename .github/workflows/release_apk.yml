@@ -156,10 +156,23 @@ jobs:
 
       - name: Analyze File Manager integration
         working-directory: app
-        run: flutter analyze lib/pages/home_page.dart lib/pages/fluffy_picker_page.dart lib/pages/tabs/files_tab.dart lib/pages/tabs/settings_tab.dart lib/pages/receive_options_page.dart lib/provider/files_tab_provider.dart lib/util/file_manager/ lib/util/native/pick_directory_path.dart lib/util/native/open_folder.dart \
+        run: |
+          flutter analyze \
+            lib/pages/home_page.dart \
+            lib/pages/fluffy_picker_page.dart \
+            lib/pages/tabs/files_tab.dart \
+            lib/pages/tabs/settings_tab.dart \
+            lib/pages/receive_options_page.dart \
+            lib/provider/files_tab_provider.dart \
+            lib/util/file_manager/ \
+            lib/util/native/pick_directory_path.dart \
+            lib/util/native/open_folder.dart \
             lib/util/native/open_file.dart \
-            ../packages/localsend_isolates/lib/util/content_uri_helper.dart \
-            ../packages/localsend_isolates/lib/src/task/server/file_saver.dart lib/util/native/file_picker.dart
+            lib/util/native/file_picker.dart
+          cd ../packages/localsend_isolates
+          flutter analyze \
+            lib/util/content_uri_helper.dart \
+            lib/src/task/server/file_saver.dart
 
       - name: Build Universal Release APK
         working-directory: app
