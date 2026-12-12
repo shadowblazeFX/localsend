@@ -307,7 +307,7 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
   }
 
   List<FluffyFileItem> get _visibleItems {
@@ -322,6 +322,57 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
     return source.toList();
   }
 
+  List<({String label, String path})> _buildBreadcrumbs() {
+    if (_currentPath.isEmpty) return const [];
+    final normalized = _currentPath.replaceAll('\\', '/');
+    if (checkPlatform([TargetPlatform.android]) && normalized.startsWith('/storage/emulated/0')) {
+      final rest = normalized.substring('/storage/emulated/0'.length);
+      final segments = rest.split('/').where((s) => s.isNotEmpty).toList();
+      final crumbs = <({String label, String path})>[
+        (label: 'Internal', path: '/storage/emulated/0'),
+      ];
+      var acc = '/storage/emulated/0';
+      for (final seg in segments) {
+        acc = '$acc/$seg';
+        crumbs.add((label: seg, path: acc));
+      }
+      return crumbs;
+    }
+
+    final parts = normalized.split('/').where((s) => s.isNotEmpty).toList();
+    final crumbs = <({String label, String path})>[];
+    var acc = '';
+    for (final part in parts) {
+      acc = acc.isEmpty ? (normalized.startsWith('/') ? '/$part' : part) : '$acc/$part';
+      crumbs.add((label: part, path: acc));
+    }
+    return crumbs;
+  }
+
+  IconData _shortcutIcon(StorageShortcut shortcut) {
+    if (shortcut.isExternal) return Icons.sd_storage_rounded;
+    switch (shortcut.label.toLowerCase()) {
+      case 'internal':
+      case 'home':
+        return Icons.smartphone_rounded;
+      case 'downloads':
+        return Icons.download_rounded;
+      case 'documents':
+        return Icons.description_rounded;
+      case 'pictures':
+        return Icons.photo_library_rounded;
+      case 'dcim':
+        return Icons.camera_alt_rounded;
+      case 'movies':
+      case 'videos':
+        return Icons.movie_rounded;
+      case 'music':
+        return Icons.music_note_rounded;
+      default:
+        return Icons.folder_rounded;
+    }
+  }
+
   IconData _iconForItem(FluffyFileItem item) {
     if (item.isDirectory) return Icons.folder_rounded;
     if (FluffyArchiveService.isSupportedArchive(item.name)) return Icons.folder_zip_rounded;
@@ -333,6 +384,7 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final items = _visibleItems;
+    final breadcrumbs = _buildBreadcrumbs();
 
     return PopScope(
       canPop: !_canGoUp,
@@ -348,17 +400,11 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
             icon: const Icon(Icons.close_rounded),
             onPressed: () => Navigator.of(context).pop(),
           ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-              Text(
-                _currentPath,
-                style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+          title: Text(
+            widget.title,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
           actions: [
             if (_canGoUp)
@@ -421,41 +467,41 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
           children: [
             if (_needsAllFilesPermission)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Material(
-                  color: colorScheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    child: Row(
-                      children: [
-                        Icon(Icons.folder_open_rounded, color: colorScheme.onSecondaryContainer),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Grant All Files Access so Fluffy can browse and save to any folder.',
-                            style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSecondaryContainer),
-                          ),
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: colorScheme.secondaryContainer.withValues(alpha: 0.75),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.shield_outlined, size: 20, color: colorScheme.onSecondaryContainer),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Grant All Files Access so Fluffy can browse and save to any folder.',
+                          style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSecondaryContainer),
                         ),
-                        const SizedBox(width: 8),
-                        FilledButton.tonal(
-                          onPressed: () => unawaited(_requestStoragePermission()),
-                          child: const Text('Grant'),
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: () => unawaited(_requestStoragePermission()),
+                        child: const Text('Grant'),
+                      ),
+                    ],
                   ),
                 ),
               ),
             if (_searchVisible)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
                 child: TextField(
                   controller: _searchController,
                   autofocus: true,
                   decoration: const InputDecoration(
                     isDense: true,
-                    prefixIcon: Icon(Icons.search_rounded),
+                    prefixIcon: Icon(Icons.search_rounded, size: 20),
                     hintText: 'Filter current folder...',
                   ),
                   onChanged: (v) => setState(() => _filterQuery = v),
@@ -463,7 +509,7 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
               ),
             if (_shortcuts.isNotEmpty)
               SizedBox(
-                height: 46,
+                height: 44,
                 child: ListView.separated(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   scrollDirection: Axis.horizontal,
@@ -473,13 +519,43 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
                     final shortcut = _shortcuts[index];
                     final active = p.equals(_currentPath, shortcut.path);
                     return ChoiceChip(
-                      avatar: Icon(
-                        shortcut.isExternal ? Icons.sd_storage_rounded : Icons.folder_rounded,
-                        size: 16,
-                      ),
+                      showCheckmark: false,
+                      avatar: Icon(_shortcutIcon(shortcut), size: 16),
                       label: Text(shortcut.label),
                       selected: active,
                       onSelected: (_) => unawaited(_loadDirectory(shortcut.path)),
+                    );
+                  },
+                ),
+              ),
+            if (breadcrumbs.isNotEmpty)
+              SizedBox(
+                height: 36,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: breadcrumbs.length,
+                  separatorBuilder: (_, _) => Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                  itemBuilder: (context, index) {
+                    final crumb = breadcrumbs[index];
+                    final isLast = index == breadcrumbs.length - 1;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: isLast ? null : () => unawaited(_loadDirectory(crumb.path)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                        child: Text(
+                          crumb.label,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: isLast ? FontWeight.w600 : FontWeight.w400,
+                            color: isLast ? colorScheme.onSurface : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
                     );
                   },
                 ),
@@ -495,7 +571,7 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.folder_off_rounded, size: 48, color: colorScheme.outline),
+                                Icon(Icons.folder_off_rounded, size: 48, color: colorScheme.error),
                                 const SizedBox(height: 12),
                                 Text(_error!, textAlign: TextAlign.center),
                                 const SizedBox(height: 16),
@@ -520,17 +596,34 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
                       : items.isEmpty
                           ? Center(
                               child: Padding(
-                                padding: const EdgeInsets.all(24),
+                                padding: const EdgeInsets.all(28),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.folder_open_rounded, size: 48, color: colorScheme.outline),
-                                    const SizedBox(height: 12),
+                                    Container(
+                                      width: 64,
+                                      height: 64,
+                                      decoration: BoxDecoration(
+                                        color: colorScheme.surfaceContainerHighest,
+                                        borderRadius: BorderRadius.circular(18),
+                                      ),
+                                      child: Icon(Icons.folder_open_rounded, size: 32, color: colorScheme.onSurfaceVariant),
+                                    ),
+                                    const SizedBox(height: 14),
                                     Text(
                                       widget.mode == FluffyPickerMode.directory
-                                          ? 'No subfolders here. Tap "Use This Folder" below to select it.'
-                                          : 'This folder is empty.',
+                                          ? 'No subfolders inside this directory'
+                                          : 'This folder is empty',
+                                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
                                       textAlign: TextAlign.center,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      widget.mode == FluffyPickerMode.directory
+                                          ? 'Tap "Use This Folder" below to select it.'
+                                          : 'Switch folders above to pick files.',
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                                     ),
                                     if (_needsAllFilesPermission) ...[
                                       const SizedBox(height: 16),
@@ -544,47 +637,64 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
                               ),
                             )
                           : ListView.separated(
+                              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
                               itemCount: items.length,
-                              separatorBuilder: (_, _) => const Divider(height: 1, indent: 68),
+                              separatorBuilder: (_, _) => const SizedBox(height: 2),
                               itemBuilder: (context, index) {
                                 final item = items[index];
                                 final isSelected = !item.isDirectory && _selectedFiles.contains(item.path);
-                                return ListTile(
-                                  selected: isSelected,
-                                  selectedTileColor: colorScheme.primaryContainer.withValues(alpha: 0.35),
-                                  leading: CircleAvatar(
-                                    backgroundColor: isSelected
-                                        ? colorScheme.primary
-                                        : (item.isDirectory
-                                            ? colorScheme.primaryContainer
-                                            : colorScheme.surfaceContainerHighest),
-                                    child: Icon(
-                                      isSelected ? Icons.check_rounded : _iconForItem(item),
-                                      color: isSelected
-                                          ? colorScheme.onPrimary
-                                          : (item.isDirectory
-                                              ? colorScheme.onPrimaryContainer
-                                              : colorScheme.onSurfaceVariant),
+                                return Material(
+                                  color: isSelected ? colorScheme.primaryContainer.withValues(alpha: 0.45) : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(12),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                    leading: Container(
+                                      width: 42,
+                                      height: 42,
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? colorScheme.primary
+                                            : (item.isDirectory
+                                                ? colorScheme.primaryContainer
+                                                : colorScheme.surfaceContainerHighest),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Icon(
+                                        isSelected ? Icons.check_rounded : _iconForItem(item),
+                                        size: 22,
+                                        color: isSelected
+                                            ? colorScheme.onPrimary
+                                            : (item.isDirectory
+                                                ? colorScheme.onPrimaryContainer
+                                                : colorScheme.onSurfaceVariant),
+                                      ),
                                     ),
+                                    title: Text(
+                                      item.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
+                                    ),
+                                    subtitle: Text(
+                                      item.isDirectory ? 'Folder' : item.size.asReadableFileSize,
+                                      style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                                    ),
+                                    trailing: item.isDirectory ? const Icon(Icons.chevron_right_rounded) : null,
+                                    onTap: () {
+                                      if (item.isDirectory) {
+                                        unawaited(_loadDirectory(item.path));
+                                      } else {
+                                        setState(() {
+                                          if (_selectedFiles.contains(item.path)) {
+                                            _selectedFiles.remove(item.path);
+                                          } else {
+                                            _selectedFiles.add(item.path);
+                                          }
+                                        });
+                                      }
+                                    },
                                   ),
-                                  title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  subtitle: item.isDirectory
-                                      ? const Text('Folder')
-                                      : Text(item.size.asReadableFileSize),
-                                  trailing: item.isDirectory ? const Icon(Icons.chevron_right_rounded) : null,
-                                  onTap: () {
-                                    if (item.isDirectory) {
-                                      unawaited(_loadDirectory(item.path));
-                                    } else {
-                                      setState(() {
-                                        if (_selectedFiles.contains(item.path)) {
-                                          _selectedFiles.remove(item.path);
-                                        } else {
-                                          _selectedFiles.add(item.path);
-                                        }
-                                      });
-                                    }
-                                  },
                                 );
                               },
                             ),
@@ -599,25 +709,38 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
               border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
             ),
             child: widget.mode == FluffyPickerMode.directory
-                ? Row(
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (widget.allowResetToDefault) ...[
-                        OutlinedButton(
-                          onPressed: () => Navigator.of(context).pop(const FluffyPickerResult(resetToDefault: true)),
-                          child: const Text('Default'),
-                        ),
-                        const SizedBox(width: 10),
-                      ],
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _currentPath.isEmpty ? null : () => unawaited(_confirmCurrentDirectory()),
-                          icon: const Icon(Icons.check_rounded),
-                          label: Text(
-                            'Use "${p.basename(_currentPath).isEmpty ? _currentPath : p.basename(_currentPath)}"',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                      Text(
+                        _currentPath,
+                        style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          if (widget.allowResetToDefault) ...[
+                            OutlinedButton(
+                              onPressed: () => Navigator.of(context).pop(const FluffyPickerResult(resetToDefault: true)),
+                              child: const Text('Default'),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: _currentPath.isEmpty ? null : () => unawaited(_confirmCurrentDirectory()),
+                              icon: const Icon(Icons.check_rounded, size: 19),
+                              label: Text(
+                                'Use "${p.basename(_currentPath).isEmpty ? _currentPath : p.basename(_currentPath)}"',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
                   )
@@ -628,7 +751,7 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
                           _selectedFiles.isEmpty
                               ? 'Tap files to select'
                               : '${_selectedFiles.length} file(s) selected',
-                          style: theme.textTheme.bodyMedium,
+                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
                         ),
                       ),
                       if (_selectedFiles.isNotEmpty) ...[
@@ -640,7 +763,7 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
                       ],
                       FilledButton.icon(
                         onPressed: _selectedFiles.isEmpty ? null : _confirmSelectedFiles,
-                        icon: const Icon(Icons.check_rounded),
+                        icon: const Icon(Icons.check_rounded, size: 19),
                         label: const Text('Select'),
                       ),
                     ],

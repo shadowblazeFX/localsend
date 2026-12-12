@@ -84,7 +84,7 @@ jobs:
           def mirrorUri = URI.create("https://maven-central.storage-download.googleapis.com/maven2")
           def redirectCentral = { repos ->
             repos.all { repo ->
-              if (repo instanceof MavenArtifactRepository && repo.url != null && repo.url.toString().contains("repo.maven.apache.org")) {
+              if (repo instanceof MavenArtifactRepository && repo.url != null && (repo.url.toString().contains("repo.maven.apache.org") || repo.url.toString().contains("repo1.maven.org") || repo.url.toString().contains("jcenter.bintray.com"))) {
                 repo.url = mirrorUri
               }
             }
@@ -198,6 +198,7 @@ jobs:
             - **Built-in Open Folder**: Tapping "Open folder" or "Show in folder" after receiving files opens the destination folder directly inside the Fluffy **Files** tab with the received file highlighted.
             - **Android Back Navigation & Background Archive Isolates**: Pressing Back inside Fluffy navigates up folders/archives instead of exiting the app, and archive decode/ZIP creation runs in background Dart isolates.
             - **Writability Check & Permissions**: Verifies write access when selecting custom Save to folder destinations and prompts for Android 11+ All Files Access cleanly.
+            - **Refined Material 3 UI**: Interactive clickable breadcrumbs, color-coded file-type squircle badges, redesigned grid cards with quick-send buttons, Archive banner card, and Properties bottom sheet with one-tap path & SHA-256 copy.
 
             ### Highlights
             - **Integrated Files Tab**: Browse internal storage, Downloads, Documents, Media folders, and removable SD storage.
