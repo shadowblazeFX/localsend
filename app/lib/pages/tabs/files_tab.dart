@@ -8,11 +8,9 @@ import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/provider/files_tab_provider.dart';
-import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/file_manager/fluffy_archive_service.dart';
 import 'package:localsend_app/util/file_manager/fluffy_file_service.dart';
 import 'package:localsend_app/util/file_type_ext.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/open_file.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
@@ -262,123 +260,6 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
       _recursiveResults = results;
       _loading = false;
     });
-  }
-
-  Future<void> _sendPathsViaLocalSend(List<String> paths) async {
-    if (paths.isEmpty) return;
-    setState(() {
-      _busy = true;
-    });
-
-    try {
-      final files = <File>[];
-      final dirs = <String>[];
-      for (final entityPath in paths) {
-        final type = await FileSystemEntity.type(entityPath);
-        if (type == FileSystemEntityType.directory) {
-          dirs.add(entityPath);
-        } else if (type == FileSystemEntityType.file) {
-          files.add(File(entityPath));
-        }
-      }
-
-      if (files.isNotEmpty) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(
-              AddFilesAction(
-                files: files,
-                converter: CrossFileConverters.convertFile,
-              ),
-            );
-      }
-      for (final dirPath in dirs) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(dirPath));
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _selectedPaths.clear();
-        _busy = false;
-      });
-      ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
-      _showSnack('Queued ${paths.length} item(s) for LocalSend transfer');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-      });
-      _showSnack('Failed to queue transfer: $e');
-    }
-  }
-
-  Future<void> _sendArchiveEntriesViaLocalSend(List<FluffyArchiveEntry> entries) async {
-    final archive = _openedArchive;
-    if (archive == null) return;
-
-    int queued = 0;
-    for (final entry in entries) {
-      if (entry.isDirectory) continue;
-      final bytes = FluffyArchiveService.readEntryBytes(archive, entry.fullPath);
-      if (bytes == null) continue;
-      final fileName = p.posix.basename(entry.fullPath);
-      ref.redux(selectedSendingFilesProvider).dispatch(
-            AddBinaryAction(
-              bytes: bytes,
-              fileType: fileName.guessFileType(),
-              fileName: fileName,
-            ),
-          );
-      queued++;
-    }
-
-    if (queued > 0) {
-      setState(() {
-        _selectedArchiveEntries.clear();
-      });
-      ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
-      _showSnack('Queued $queued archive file(s) for LocalSend transfer');
-    } else {
-      _showSnack('Select one or more files inside the archive to send');
-    }
-  }
-
-  Future<void> _extractOpenedArchive({bool onlySelected = false}) async {
-    final archive = _openedArchive;
-    final archivePath = _openedArchivePath;
-    if (archive == null || archivePath == null) return;
-
-    final defaultFolderName = p.basenameWithoutExtension(archivePath);
-    final folderName = await _promptTextDialog(
-      title: onlySelected ? 'Extract Selected Entries' : 'Extract Archive',
-      label: 'Destination folder name',
-      initialValue: defaultFolderName,
-      confirmLabel: 'Extract',
-    );
-    if (folderName == null || folderName.trim().isEmpty) return;
-
-    setState(() {
-      _busy = true;
-    });
-
-    try {
-      final destDir = FluffyFileService.uniqueTargetPath(_currentPath, folderName.trim());
-      final count = await FluffyArchiveService.extractArchive(
-        archive: archive,
-        destinationDir: destDir,
-        selectedPaths: onlySelected ? _selectedArchiveEntries : null,
-      );
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-      });
-      _showSnack('Extracted $count file(s) to ${p.basename(destDir)}');
-      await _loadDirectory(_currentPath, clearHighlight: true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-      });
-      _showSnack('Extraction failed: $e');
-    }
   }
 
   Future<void> _extractArchiveFileDirectly(String archivePath) async {
@@ -729,26 +610,12 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
                               },
                       ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.of(context).pop(),
-                            child: const Text('Close'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: () {
-                              Navigator.of(context).pop();
-                              unawaited(_sendPathsViaLocalSend([item.path]));
-                            },
-                            icon: const Icon(Icons.send_rounded, size: 18),
-                            label: const Text('Send File'),
-                          ),
-                        ),
-                      ],
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Close'),
+                      ),
                     ),
                   ],
                 ),
@@ -912,27 +779,58 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
     final breadcrumbs = _buildBreadcrumbs();
 
     return PopScope(
-      canPop: !canGoBackInsideTab,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && canGoBackInsideTab) {
-          unawaited(_navigateUp());
+        if (didPop) return;
+        if (_searchActive) {
+          setState(() {
+            _searchActive = false;
+            _searchController.clear();
+            _searchQuery = '';
+            _recursiveResults = null;
+          });
+          return;
         }
+        if (hasSelection) {
+          setState(() {
+            _selectedPaths.clear();
+            _selectedArchiveEntries.clear();
+          });
+          return;
+        }
+        if (canGoBackInsideTab) {
+          unawaited(_navigateUp());
+          return;
+        }
+        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.receive));
       },
       child: Column(
         children: [
-          // Top Header Bar
+          // Compact Full-Screen Header Bar
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
             child: Row(
               children: [
+                IconButton(
+                  tooltip: canGoBackInsideTab ? 'Up' : 'Back to Home',
+                  icon: Icon(
+                    canGoBackInsideTab ? Icons.arrow_back_rounded : Icons.home_outlined,
+                    size: 21,
+                  ),
+                  onPressed: () {
+                    if (canGoBackInsideTab) {
+                      unawaited(_navigateUp());
+                    } else {
+                      ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.receive));
+                    }
+                  },
+                ),
                 if (canGoBackInsideTab)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: IconButton.filledTonal(
-                      tooltip: 'Up',
-                      icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                      onPressed: () => unawaited(_navigateUp()),
-                    ),
+                  IconButton(
+                    tooltip: 'Home',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.home_outlined, size: 20),
+                    onPressed: () => ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.receive)),
                   ),
                 Expanded(
                   child: Column(
@@ -1196,17 +1094,6 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
                             icon: const Icon(Icons.download_done_rounded, size: 17),
                             label: Text('Extract (${_selectedArchiveEntries.length})'),
                           ),
-                        if (_selectedArchiveEntries.isNotEmpty)
-                          FilledButton.icon(
-                            onPressed: () {
-                              final entries = _visibleArchiveEntries
-                                  .where((e) => _selectedArchiveEntries.contains(e.fullPath))
-                                  .toList();
-                              unawaited(_sendArchiveEntriesViaLocalSend(entries));
-                            },
-                            icon: const Icon(Icons.send_rounded, size: 17),
-                            label: const Text('Send Selected'),
-                          ),
                         OutlinedButton.icon(
                           onPressed: () {
                             setState(() {
@@ -1302,11 +1189,7 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
                     ),
                   ),
                   const Spacer(),
-                  IconButton(
-                    tooltip: 'Send via LocalSend',
-                    icon: Icon(Icons.send_rounded, size: 20, color: colorScheme.onPrimaryContainer),
-                    onPressed: () => unawaited(_sendPathsViaLocalSend(_selectedPaths.toList())),
-                  ),
+
                   IconButton(
                     tooltip: 'Copy',
                     icon: Icon(Icons.copy_rounded, size: 20, color: colorScheme.onPrimaryContainer),
@@ -1465,7 +1348,7 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
               Text(
                 _searchQuery.isNotEmpty
                     ? 'Try a different keyword or enable Subfolders search.'
-                    : 'Create a new folder or receive files over LocalSend.',
+                    : 'Create a new folder or receive files with Beam.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
               ),
@@ -1515,12 +1398,7 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
                           selected: selected,
                           colorScheme: colorScheme,
                         ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: 'Send',
-                          icon: Icon(Icons.send_rounded, size: 18, color: colorScheme.primary),
-                          onPressed: () => unawaited(_sendPathsViaLocalSend([item.path])),
-                        ),
+                        const SizedBox.shrink(),
                       ],
                     ),
                     const Spacer(),
@@ -1584,19 +1462,10 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
             ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Send via LocalSend',
-                  icon: Icon(Icons.send_rounded, size: 19, color: colorScheme.primary),
-                  onPressed: () => unawaited(_sendPathsViaLocalSend([item.path])),
-                ),
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert_rounded, size: 20),
-                  onSelected: (action) => unawaited(_handleItemMenuAction(item, action)),
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'send', child: Text('Send via LocalSend')),
+            trailing: PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert_rounded, size: 20),
+              onSelected: (action) => unawaited(_handleItemMenuAction(item, action)),
+              itemBuilder: (context) => [
                     if (!item.isDirectory) const PopupMenuItem(value: 'open', child: Text('Open')),
                     if (isArchive) const PopupMenuItem(value: 'browse_archive', child: Text('Browse Archive')),
                     if (isArchive) const PopupMenuItem(value: 'extract', child: Text('Extract Here')),
@@ -1607,9 +1476,7 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
                     const PopupMenuItem(value: 'rename', child: Text('Rename')),
                     const PopupMenuItem(value: 'properties', child: Text('Properties & SHA-256')),
                     const PopupMenuDivider(),
-                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                  ],
-                ),
+                const PopupMenuItem(value: 'delete', child: Text('Delete')),
               ],
             ),
             onTap: () => _handleFileTap(item),
@@ -1666,13 +1533,7 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
                   : '${entry.size.asReadableFileSize}${entry.modified != null ? '  ·  ${_formatDate(entry.modified!)}' : ''}',
               style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
             ),
-            trailing: entry.isDirectory
-                ? const Icon(Icons.chevron_right_rounded)
-                : IconButton(
-                    tooltip: 'Send directly via LocalSend',
-                    icon: Icon(Icons.send_rounded, size: 19, color: colorScheme.primary),
-                    onPressed: () => unawaited(_sendArchiveEntriesViaLocalSend([entry])),
-                  ),
+            trailing: entry.isDirectory ? const Icon(Icons.chevron_right_rounded) : null,
             onTap: () {
               if (_selectedArchiveEntries.isNotEmpty) {
                 _toggleArchiveSelection(entry.fullPath);
@@ -1734,8 +1595,6 @@ class _FilesTabState extends State<FilesTab> with AutomaticKeepAliveClientMixin,
 
   Future<void> _handleItemMenuAction(FluffyFileItem item, String action) async {
     switch (action) {
-      case 'send':
-        await _sendPathsViaLocalSend([item.path]);
       case 'open':
         await openFile(context, item.name.guessFileType(), item.path);
       case 'browse_archive':

@@ -8,7 +8,13 @@ import 'package:localsend_app/util/ui/dynamic_colors.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:yaru/yaru.dart' as yaru;
 
-final _borderRadius = BorderRadius.circular(5);
+const beamBlue = Color(0xFF2563EB);
+const beamLightBg = Color(0xFFF6F8FB);
+const beamLightBorder = Color(0xFFE5EAF1);
+const beamDarkBg = Color(0xFF0F172A);
+const beamDarkCard = Color(0xFF1E293B);
+
+final _borderRadius = BorderRadius.circular(10);
 
 ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {
   if (colorMode == ColorMode.yaru) {
@@ -16,14 +22,11 @@ ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness
   }
 
   final colorScheme = _determineColorScheme(colorMode, customColor, brightness, dynamicColors);
+  final isLight = colorScheme.brightness == Brightness.light;
+  final borderColor = isLight ? beamLightBorder : colorScheme.outlineVariant;
 
-  final lightInputBorder = OutlineInputBorder(
-    borderSide: BorderSide(color: colorScheme.secondaryContainer),
-    borderRadius: _borderRadius,
-  );
-
-  final darkInputBorder = OutlineInputBorder(
-    borderSide: BorderSide(color: colorScheme.secondaryContainer),
+  final inputBorder = OutlineInputBorder(
+    borderSide: BorderSide(color: borderColor),
     borderRadius: _borderRadius,
   );
 
@@ -52,30 +55,67 @@ ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness
   return ThemeData(
     colorScheme: colorScheme,
     useMaterial3: true,
-    // same density on all platforms so desktop matches mobile (defaults to compact on desktop)
+    scaffoldBackgroundColor: isLight ? beamLightBg : (colorMode == ColorMode.oled ? Colors.black : beamDarkBg),
+    cardColor: isLight ? Colors.white : (colorMode == ColorMode.oled ? const Color(0xFF111111) : beamDarkCard),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: isLight ? Colors.white : (colorMode == ColorMode.oled ? const Color(0xFF111111) : beamDarkCard),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: borderColor, width: 1),
+      ),
+    ),
     visualDensity: VisualDensity.standard,
-    navigationBarTheme: colorScheme.brightness == Brightness.dark
-        ? NavigationBarThemeData(
-            iconTheme: WidgetStateProperty.all(const IconThemeData(color: Colors.white)),
-          )
-        : null,
+    navigationBarTheme: NavigationBarThemeData(
+      height: 64,
+      elevation: 0,
+      backgroundColor: isLight ? Colors.white : (colorMode == ColorMode.oled ? Colors.black : beamDarkCard),
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: isLight ? const Color(0xFFDBEAFE) : colorScheme.primaryContainer,
+      iconTheme: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return IconThemeData(color: colorScheme.primary, size: 22);
+        }
+        return IconThemeData(color: isLight ? const Color(0xFF64748B) : Colors.white70, size: 22);
+      }),
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colorScheme.primary);
+        }
+        return TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: isLight ? const Color(0xFF64748B) : Colors.white70);
+      }),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: colorScheme.secondaryContainer,
-      border: colorScheme.brightness == Brightness.light ? lightInputBorder : darkInputBorder,
-      focusedBorder: colorScheme.brightness == Brightness.light ? lightInputBorder : darkInputBorder,
-      enabledBorder: colorScheme.brightness == Brightness.light ? lightInputBorder : darkInputBorder,
-      contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 10),
+      fillColor: isLight ? const Color(0xFFF1F5F9) : colorScheme.secondaryContainer,
+      border: inputBorder,
+      focusedBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+        borderRadius: _borderRadius,
+      ),
+      enabledBorder: inputBorder,
+      contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        foregroundColor: colorScheme.brightness == Brightness.dark ? Colors.white : null,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        elevation: 0,
+        foregroundColor: isLight ? null : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       ),
     ),
     fontFamily: fontFamily,
@@ -89,7 +129,6 @@ Future<void> updateSystemOverlayStyle(BuildContext context) async {
 
 Future<void> updateSystemOverlayStyleWithBrightness(Brightness brightness) async {
   if (checkPlatform([TargetPlatform.android])) {
-    // See https://github.com/flutter/flutter/issues/90098
     final darkMode = brightness == Brightness.dark;
     final androidSdkInt = RefenaScope.defaultRef.read(deviceInfoProvider).androidSdkInt ?? 0;
     final bool edgeToEdge = androidSdkInt >= 29;
@@ -108,17 +147,16 @@ Future<void> updateSystemOverlayStyleWithBrightness(Brightness brightness) async
   } else {
     SystemChrome.setSystemUIOverlayStyle(
       SystemUiOverlayStyle(
-        statusBarBrightness: brightness, // iOS
-        statusBarColor: Colors.transparent, // Not relevant to this issue
+        statusBarBrightness: brightness,
+        statusBarColor: Colors.transparent,
       ),
     );
   }
 }
 
 extension ThemeDataExt on ThemeData {
-  /// This is the actual [cardColor] being used.
   Color get cardColorWithElevation {
-    return ElevationOverlay.applySurfaceTint(cardColor, colorScheme.surfaceTint, 1);
+    return cardColor;
   }
 }
 
@@ -142,8 +180,11 @@ extension InputDecorationThemeExt on InputDecorationThemeData {
 
 ColorScheme _determineColorScheme(ColorMode mode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {
   final defaultColorScheme = ColorScheme.fromSeed(
-    seedColor: Colors.teal,
+    seedColor: beamBlue,
     brightness: brightness,
+  ).copyWith(
+    primary: brightness == Brightness.light ? beamBlue : const Color(0xFF60A5FA),
+    surface: brightness == Brightness.light ? Colors.white : beamDarkCard,
   );
 
   final colorScheme = switch (mode) {
@@ -166,20 +207,12 @@ ThemeData _getYaruTheme(Brightness brightness) {
   final baseTheme = brightness == Brightness.light ? yaru.yaruLight : yaru.yaruDark;
   final colorScheme = baseTheme.colorScheme;
 
-  final lightInputBorder = OutlineInputBorder(
+  final inputBorder = OutlineInputBorder(
     borderSide: BorderSide(color: colorScheme.secondaryContainer),
     borderRadius: _borderRadius,
   );
-
-  final darkInputBorder = OutlineInputBorder(
-    borderSide: BorderSide(color: colorScheme.secondaryContainer),
-    borderRadius: _borderRadius,
-  );
-
-  InputDecorationThemeData;
 
   return baseTheme.copyWith(
-    // same density on all platforms so desktop matches mobile (defaults to compact on desktop)
     visualDensity: VisualDensity.standard,
     navigationBarTheme: colorScheme.brightness == Brightness.dark
         ? NavigationBarThemeData(
@@ -189,9 +222,9 @@ ThemeData _getYaruTheme(Brightness brightness) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: colorScheme.secondaryContainer,
-      border: colorScheme.brightness == Brightness.light ? lightInputBorder : darkInputBorder,
-      focusedBorder: colorScheme.brightness == Brightness.light ? lightInputBorder : darkInputBorder,
-      enabledBorder: colorScheme.brightness == Brightness.light ? lightInputBorder : darkInputBorder,
+      border: inputBorder,
+      focusedBorder: inputBorder,
+      enabledBorder: inputBorder,
       contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 10),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(

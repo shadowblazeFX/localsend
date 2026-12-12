@@ -158,7 +158,11 @@ jobs:
         working-directory: app
         run: |
           flutter analyze \
+            lib/config/theme.dart \
             lib/pages/home_page.dart \
+            lib/pages/tabs/receive_tab.dart \
+            lib/pages/tabs/send_tab.dart \
+            lib/pages/tabs/send_tab_vm.dart \
             lib/pages/fluffy_picker_page.dart \
             lib/pages/tabs/files_tab.dart \
             lib/pages/tabs/settings_tab.dart \
@@ -176,11 +180,11 @@ jobs:
 
       - name: Build Universal Release APK
         working-directory: app
-        run: flutter build apk --release
+        run: flutter build apk --release --split-debug-info=build/app/outputs/symbols
 
       - name: Build Split-per-ABI Release APKs
         working-directory: app
-        run: flutter build apk --release --split-per-abi
+        run: flutter build apk --release --split-per-abi --split-debug-info=build/app/outputs/symbols
 
       - name: Package release APKs
         run: |
@@ -203,13 +207,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: LocalSend + Fluffy ${{ steps.meta.outputs.tag }}
+          name: Beam ${{ steps.meta.outputs.tag }}
           body: |
-            ## LocalSend + Fluffy ${{ steps.meta.outputs.tag }}
+            ## Beam ${{ steps.meta.outputs.tag }} (Lightweight File Sharing + Full-Screen File Manager)
 
             Combined **Local File Transfer (LocalSend)** + **File Manager & Archive Explorer (Fluffy)** for Android phones, tablets, and Android TV.
 
             ### What's New in ${{ steps.meta.outputs.tag }}
+            - **Concept 02 • Beam Minimalist UI**: Ultra-clean light theme (`#F6F8FB` canvas, crisp white cards, Beam Royal Blue accent), TV + Mobile responsive Dashboard with Direct QR & Connect Code, Linear Active Transfer bar, Quick File Categories, and Recent Activity.
+            - **Full-Screen File Manager (No Share Button)**: Edge-to-edge full-screen file & archive explorer with zero inline share buttons and instant Home/Back navigation.
+            - **Faster 1-Tap Sharing**: Tap any nearby device on Home or Send to pick files and send immediately without intermediate dialogs or tab switching.
+            - **Lightweight & Faster Build**: Removed slow spinning/fade animations, donation bloat, and stripped Dart debug symbols (`--split-debug-info`) for smaller, snappier APKs.
             - **Fix Android ExternalStorageProvider PERMISSION_DENIED**: Eliminated SAF permission denials when saving to SD card folders or legacy `content://` destinations by using direct writable paths via Fluffy All Files Access and adding automatic direct-file fallbacks in Android native handlers.
             - **Built-in Fluffy Folder & File Picker**: "Save to folder" in Settings & Receive Options, plus Send File/Folder pickers now open directly inside Fluffy — no external file manager app required!
             - **Built-in Open Folder**: Tapping "Open folder" or "Show in folder" after receiving files opens the destination folder directly inside the Fluffy **Files** tab with the received file highlighted.
