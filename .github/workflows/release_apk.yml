@@ -156,7 +156,10 @@ jobs:
 
       - name: Analyze File Manager integration
         working-directory: app
-        run: flutter analyze lib/pages/home_page.dart lib/pages/fluffy_picker_page.dart lib/pages/tabs/files_tab.dart lib/pages/tabs/settings_tab.dart lib/pages/receive_options_page.dart lib/provider/files_tab_provider.dart lib/util/file_manager/ lib/util/native/pick_directory_path.dart lib/util/native/open_folder.dart lib/util/native/file_picker.dart
+        run: flutter analyze lib/pages/home_page.dart lib/pages/fluffy_picker_page.dart lib/pages/tabs/files_tab.dart lib/pages/tabs/settings_tab.dart lib/pages/receive_options_page.dart lib/provider/files_tab_provider.dart lib/util/file_manager/ lib/util/native/pick_directory_path.dart lib/util/native/open_folder.dart \
+            lib/util/native/open_file.dart \
+            ../packages/localsend_isolates/lib/util/content_uri_helper.dart \
+            ../packages/localsend_isolates/lib/src/task/server/file_saver.dart lib/util/native/file_picker.dart
 
       - name: Build Universal Release APK
         working-directory: app
@@ -194,6 +197,7 @@ jobs:
             Combined **Local File Transfer (LocalSend)** + **File Manager & Archive Explorer (Fluffy)** for Android phones, tablets, and Android TV.
 
             ### What's New in ${{ steps.meta.outputs.tag }}
+            - **Fix Android ExternalStorageProvider PERMISSION_DENIED**: Eliminated SAF permission denials when saving to SD card folders or legacy `content://` destinations by using direct writable paths via Fluffy All Files Access and adding automatic direct-file fallbacks in Android native handlers.
             - **Built-in Fluffy Folder & File Picker**: "Save to folder" in Settings & Receive Options, plus Send File/Folder pickers now open directly inside Fluffy — no external file manager app required!
             - **Built-in Open Folder**: Tapping "Open folder" or "Show in folder" after receiving files opens the destination folder directly inside the Fluffy **Files** tab with the received file highlighted.
             - **Android Back Navigation & Background Archive Isolates**: Pressing Back inside Fluffy navigates up folders/archives instead of exiting the app, and archive decode/ZIP creation runs in background Dart isolates.

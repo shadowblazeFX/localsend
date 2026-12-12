@@ -31,6 +31,7 @@ import 'package:localsend_app/widget/local_send_logo.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
+import 'package:localsend_isolates/util/content_uri_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -256,7 +257,7 @@ class SettingsTab extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 5),
                         child: Text(
-                          vm.settings.destination ?? t.settingsTab.receive.downloads,
+                          (vm.settings.destination != null ? (ContentUriHelper.tryConvertToFilePath(vm.settings.destination!) ?? vm.settings.destination!) : t.settingsTab.receive.downloads),
                           style: Theme.of(context).textTheme.titleMedium,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

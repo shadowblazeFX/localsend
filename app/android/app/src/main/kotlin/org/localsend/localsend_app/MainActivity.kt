@@ -11,6 +11,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.MimeTypeMap
@@ -188,6 +189,69 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// Resolves an ExternalStorageProvider content:// URI (tree or document) to a
+    /// direct filesystem File when possible, rejecting any path traversal segments.
+    private fun resolveExternalStorageFile(uri: Uri): File? {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT ||
+            uri.authority != "com.android.externalstorage.documents"
+        ) {
+            return null
+        }
+        val segments = uri.pathSegments ?: return null
+        val docIndex = segments.indexOf("document")
+        val rawDocId = when {
+            docIndex != -1 && docIndex + 1 < segments.size -> segments[docIndex + 1]
+            else -> {
+                val treeIndex = segments.indexOf("tree")
+                if (treeIndex != -1 && treeIndex + 1 < segments.size) segments[treeIndex + 1] else null
+            }
+        } ?: return null
+
+        val decoded = Uri.decode(rawDocId)
+        val colonIndex = decoded.indexOf(':')
+        if (colonIndex == -1) return null
+        val volume = decoded.substring(0, colonIndex)
+        val relative = decoded.substring(colonIndex + 1)
+        if (volume.isEmpty() || volume.contains('/') || volume == "..") return null
+
+        val relParts = relative.split('/').filter { it.isNotEmpty() }
+        if (relParts.any { it == ".." || it == "." }) return null
+
+        @Suppress("DEPRECATION")
+        val baseDir: File = when (volume.lowercase(Locale.ROOT)) {
+            "primary" -> Environment.getExternalStorageDirectory()
+            "home" -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+            else -> File("/storage/$volume")
+        }
+        val target = if (relParts.isEmpty()) baseDir else File(baseDir, relParts.joinToString("/"))
+        return try {
+            val baseCanonical = baseDir.canonicalPath
+            val targetCanonical = target.canonicalPath
+            if (targetCanonical == baseCanonical || targetCanonical.startsWith("$baseCanonical/")) {
+                target
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            target
+        }
+    }
+
+    /// Creates a non-colliding file path inside [dir] for [fileName].
+    private fun createUniqueFile(dir: File, fileName: String): File {
+        var candidate = File(dir, fileName)
+        if (!candidate.exists()) return candidate
+        val dotIndex = fileName.lastIndexOf('.')
+        val stem = if (dotIndex > 0) fileName.substring(0, dotIndex) else fileName
+        val ext = if (dotIndex > 0) fileName.substring(dotIndex) else ""
+        var counter = 2
+        while (candidate.exists()) {
+            candidate = File(dir, "$stem ($counter)$ext")
+            counter++
+        }
+        return candidate
+    }
+
     private fun handleGetFileDescriptor(call: MethodCall, result: MethodChannel.Result) {
         val uriString = call.argument<String>("uri")
         if (uriString == null) {
@@ -214,6 +278,16 @@ class MainActivity : FlutterActivity() {
                 result.success(it.detachFd())
             }
         } catch (e: SecurityException) {
+            val fallbackFile = resolveExternalStorageFile(uri)
+            if (fallbackFile != null && fallbackFile.exists() && fallbackFile.canRead()) {
+                try {
+                    val pfd = ParcelFileDescriptor.open(fallbackFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                    pfd.use { result.success(it.detachFd()) }
+                    return
+                } catch (_: Exception) {
+                    // Fall through to report the original SecurityException.
+                }
+            }
             result.error("PERMISSION_DENIED", e.message ?: "Permission denied for content URI", null)
         } catch (e: Exception) {
             result.error("OPEN_FAILED", e.message ?: "Failed to open content URI", null)
@@ -279,6 +353,32 @@ class MainActivity : FlutterActivity() {
                 )
             }
         } catch (e: SecurityException) {
+            val fallbackDir = resolveExternalStorageFile(Uri.parse(parentUriString))
+            if (fallbackDir != null) {
+                try {
+                    if (!fallbackDir.exists()) {
+                        fallbackDir.mkdirs()
+                    }
+                    if (fallbackDir.isDirectory && fallbackDir.canWrite()) {
+                        val targetFile = createUniqueFile(fallbackDir, fileName)
+                        val pfd = ParcelFileDescriptor.open(
+                            targetFile,
+                            ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE
+                        )
+                        pfd.use {
+                            result.success(
+                                mapOf(
+                                    "uri" to targetFile.absolutePath,
+                                    "fd" to it.detachFd(),
+                                )
+                            )
+                        }
+                        return
+                    }
+                } catch (_: Exception) {
+                    // Fall through to report the original SecurityException.
+                }
+            }
             result.error("PERMISSION_DENIED", e.message ?: "Permission denied for content URI", null)
         } catch (e: Exception) {
             result.error("CREATE_FAILED", e.message ?: "Failed to create file", null)
@@ -319,6 +419,20 @@ class MainActivity : FlutterActivity() {
                 result.success(it.detachFd())
             }
         } catch (e: SecurityException) {
+            val fallbackFile = resolveExternalStorageFile(uri)
+            if (fallbackFile != null) {
+                try {
+                    fallbackFile.parentFile?.mkdirs()
+                    val pfd = ParcelFileDescriptor.open(
+                        fallbackFile,
+                        ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE
+                    )
+                    pfd.use { result.success(it.detachFd()) }
+                    return
+                } catch (_: Exception) {
+                    // Fall through to report the original SecurityException.
+                }
+            }
             result.error("PERMISSION_DENIED", e.message ?: "Permission denied for content URI", null)
         } catch (e: Exception) {
             result.error("OPEN_FAILED", e.message ?: "Failed to open content URI", null)
@@ -327,7 +441,11 @@ class MainActivity : FlutterActivity() {
 
     private fun openDirectoryPicker(onlyPath: Boolean) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        )
         startActivityForResult(
             intent,
             if (onlyPath) REQUEST_CODE_PICK_DIRECTORY_PATH else REQUEST_CODE_PICK_DIRECTORY
@@ -367,7 +485,7 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (uri != null) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
+                    try { contentResolver.takePersistableUriPermission(uri, takeFlags) } catch (_: SecurityException) {}
 
                     val files = mutableListOf<FileInfo>()
                     listFiles(uri, files)
@@ -385,7 +503,7 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (uri != null) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
+                    try { contentResolver.takePersistableUriPermission(uri, takeFlags) } catch (_: SecurityException) {}
                     pendingResult?.success(uri.toString())
                     pendingResult = null
                 } else {
@@ -417,7 +535,7 @@ class MainActivity : FlutterActivity() {
 
                 val resultList = mutableListOf<FileInfo>()
                 for (uri in uriList) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
+                    try { contentResolver.takePersistableUriPermission(uri, takeFlags) } catch (_: SecurityException) {}
                     val documentFile = FastDocumentFile.fromDocumentUri(this, uri)
                     if (documentFile == null) {
                         pendingResult?.error("Error", "Failed to access file", null)
@@ -463,18 +581,31 @@ class MainActivity : FlutterActivity() {
     private fun handleCreateDirectory(call: MethodCall, result: MethodChannel.Result) {
         val documentUri = Uri.parse(call.argument<String>("documentUri")!!)
         val directoryName = call.argument<String>("directoryName")!!
+        try {
+            if (folderExists(documentUri, directoryName)) {
+                result.success(null)
+                return
+            }
 
-        if (folderExists(documentUri, directoryName)) {
+            DocumentsContract.createDocument(
+                context.contentResolver, documentUri, DocumentsContract.Document.MIME_TYPE_DIR,
+                directoryName
+            )
+
             result.success(null)
-            return
+        } catch (e: SecurityException) {
+            val fallbackDir = resolveExternalStorageFile(documentUri)
+            if (fallbackDir != null) {
+                val target = File(fallbackDir, directoryName)
+                if (target.exists() || target.mkdirs()) {
+                    result.success(null)
+                    return
+                }
+            }
+            result.error("PERMISSION_DENIED", e.message ?: "Permission denied for content URI", null)
+        } catch (e: Exception) {
+            result.error("CREATE_DIR_FAILED", e.message ?: "Failed to create directory", null)
         }
-
-        DocumentsContract.createDocument(
-            context.contentResolver, documentUri, DocumentsContract.Document.MIME_TYPE_DIR,
-            directoryName
-        )
-
-        result.success(null)
     }
 
     private fun folderExists(documentUri: Uri, folderName: String): Boolean {

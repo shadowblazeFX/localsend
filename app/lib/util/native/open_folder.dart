@@ -6,6 +6,7 @@ import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/provider/files_tab_provider.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_isolates/util/content_uri_helper.dart';
 import 'package:logging/logging.dart';
 import 'package:open_file/open_file.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -20,8 +21,13 @@ Future<void> openFolder({
   String? fileName,
 }) async {
   if (folderPath.startsWith('content://')) {
-    await android_channel.openContentUri(uri: folderPath);
-    return;
+    final resolvedPath = ContentUriHelper.tryConvertToFilePath(folderPath);
+    if (resolvedPath != null && Directory(resolvedPath).existsSync()) {
+      folderPath = resolvedPath;
+    } else {
+      await android_channel.openContentUri(uri: folderPath);
+      return;
+    }
   }
 
   // On Android (including Android TV), open directly in the built-in Fluffy File Manager tab.

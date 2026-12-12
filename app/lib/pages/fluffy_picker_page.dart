@@ -6,6 +6,7 @@ import 'package:localsend_app/util/file_manager/fluffy_archive_service.dart';
 import 'package:localsend_app/util/file_manager/fluffy_file_service.dart';
 import 'package:localsend_app/util/file_type_ext.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_isolates/util/content_uri_helper.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:path/path.dart' as p;
@@ -123,11 +124,11 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
     final shortcuts = await FluffyFileService.getStorageShortcuts();
 
     String startDir = '';
-    if (widget.initialPath != null &&
-        widget.initialPath!.isNotEmpty &&
-        !widget.initialPath!.startsWith('content://') &&
-        Directory(widget.initialPath!).existsSync()) {
-      startDir = widget.initialPath!;
+    final resolvedInitial = widget.initialPath != null && widget.initialPath!.startsWith('content://')
+        ? ContentUriHelper.tryConvertToFilePath(widget.initialPath!)
+        : widget.initialPath;
+    if (resolvedInitial != null && resolvedInitial.isNotEmpty && Directory(resolvedInitial).existsSync()) {
+      startDir = resolvedInitial;
     } else {
       startDir = await FluffyFileService.getInitialDirectory();
     }

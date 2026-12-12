@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
 import 'package:localsend_isolates/rust/api/filename.dart' as rust_filename;
 import 'package:localsend_isolates/util/android_channel.dart' as android_channel;
@@ -31,15 +32,32 @@ class FileSaveTarget {
   });
 }
 
+/// Probes whether [dirPath] can be created and written to directly via POSIX I/O.
+Future<bool> _isDirectoryDirectlyWritable(String dirPath) async {
+  try {
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+    final probe = File(p.join(dirPath, '.localsend_probe_${DateTime.now().microsecondsSinceEpoch}'));
+    await probe.writeAsBytes(const [], flush: true);
+    await probe.delete();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Prepares the destination for an incoming file with [fileName].
 ///
 /// When [saveToGallery] is true, the file is first written to the
 /// [cacheDirectory]; call [saveCachedFileToGallery] after the file has been
 /// written.
 ///
-/// On Android, destinations that cannot be written directly (SAF content URIs
-/// and SD cards) are created via the Storage Access Framework and a writable
-/// file descriptor is returned instead of a path.
+/// On Android, direct POSIX I/O is used whenever the destination directory is
+/// directly writable (including SD cards when All Files Access is granted).
+/// Otherwise, Storage Access Framework (SAF) is used and a writable file
+/// descriptor is returned.
 Future<FileSaveTarget> prepareFileSaveTarget({
   required String destinationDirectory,
   required String cacheDirectory,
@@ -48,7 +66,19 @@ Future<FileSaveTarget> prepareFileSaveTarget({
   required Set<String> createdDirectories,
   int? androidSdkInt,
 }) async {
-  final parentDirectory = saveToGallery ? cacheDirectory : destinationDirectory;
+  var parentDirectory = saveToGallery ? cacheDirectory : destinationDirectory;
+
+  // If the destination is an ExternalStorageProvider content:// URI (for example
+  // from a legacy setting or system picker) and the underlying filesystem path is
+  // directly writable via All Files Access, prefer direct I/O to avoid SAF
+  // PERMISSION_DENIED errors when persistable grants expire.
+  if (!saveToGallery && androidSdkInt != null && parentDirectory.startsWith('content://')) {
+    final directDir = ContentUriHelper.tryConvertToFilePath(parentDirectory);
+    if (directDir != null && await _isDirectoryDirectlyWritable(directDir)) {
+      _logger.info('Resolved content URI to directly writable path: $directDir');
+      parentDirectory = directDir;
+    }
+  }
 
   final (destinationPath, documentUri, finalName) = await digestFilePathAndPrepareDirectory(
     parentDirectory: parentDirectory,
@@ -59,27 +89,60 @@ Future<FileSaveTarget> prepareFileSaveTarget({
   // When saveToGallery is enabled, the cache directory is used so SAF is not needed
   if (!saveToGallery && androidSdkInt != null) {
     String? parentUri;
+    var isSyntheticSdCardUri = false;
     if (documentUri != null || destinationPath.startsWith('content://')) {
       parentUri = documentUri ?? destinationPath;
     } else {
       final sdCardPath = getSdCardPath(destinationPath);
       if (sdCardPath != null) {
-        final uriString = ContentUriHelper.encodeTreeUri(sdCardPath.path.parentPath());
-        parentUri = 'content://com.android.externalstorage.documents/tree/${sdCardPath.sdCardId}:$uriString';
+        // Only fall back to SAF for SD cards when direct filesystem writes are not permitted.
+        // With Fluffy All Files Access (MANAGE_EXTERNAL_STORAGE), direct POSIX writes work
+        // without requiring a separate ACTION_OPEN_DOCUMENT_TREE grant.
+        final directWritable = await _isDirectoryDirectlyWritable(p.dirname(destinationPath));
+        if (!directWritable) {
+          final uriString = ContentUriHelper.encodeTreeUri(sdCardPath.path.parentPath());
+          parentUri = 'content://com.android.externalstorage.documents/tree/${sdCardPath.sdCardId}:$uriString';
+          isSyntheticSdCardUri = true;
+        }
       }
     }
 
     if (parentUri != null) {
       _logger.info('Using SAF to save file to $parentUri as $finalName');
-      final createdFile = await android_channel.createFileAndroid(
-        parentUri: parentUri,
-        fileName: finalName,
-      );
-      return FileSaveTarget(
-        path: null,
-        fileDescriptor: createdFile.fileDescriptor,
-        displayPath: createdFile.uri,
-      );
+      try {
+        final createdFile = await android_channel.createFileAndroid(
+          parentUri: parentUri,
+          fileName: finalName,
+        );
+        return FileSaveTarget(
+          path: null,
+          fileDescriptor: createdFile.fileDescriptor,
+          displayPath: createdFile.uri,
+        );
+      } on PlatformException catch (e) {
+        if (e.code == 'PERMISSION_DENIED') {
+          // Last-chance direct filesystem fallback if the URI maps to a writable path.
+          final fallbackBaseDir = isSyntheticSdCardUri
+              ? p.dirname(destinationPath)
+              : ContentUriHelper.tryConvertToFilePath(parentDirectory);
+          if (fallbackBaseDir != null && await _isDirectoryDirectlyWritable(fallbackBaseDir)) {
+            final (directDest, _, _) = await digestFilePathAndPrepareDirectory(
+              parentDirectory: isSyntheticSdCardUri ? parentDirectory : fallbackBaseDir,
+              fileName: fileName,
+              createdDirectories: createdDirectories,
+            );
+            return FileSaveTarget(
+              path: directDest,
+              fileDescriptor: null,
+              displayPath: directDest,
+            );
+          }
+          throw StateError(
+            'Storage permission denied for this folder. Open the Files tab to grant All Files Access, or re-select Save to Folder in Settings.',
+          );
+        }
+        rethrow;
+      }
     }
   }
 
@@ -101,7 +164,13 @@ Future<FileSaveTarget> reopenFileSaveTarget(FileSaveTarget target) async {
     // The server opens (and truncates) the path itself.
     return target;
   }
-
+  if (!target.displayPath.startsWith('content://')) {
+    return FileSaveTarget(
+      path: target.displayPath,
+      fileDescriptor: null,
+      displayPath: target.displayPath,
+    );
+  }
   // The descriptor of the previous attempt was consumed by it, so the SAF
   // document has to be opened again.
   _logger.info('Reopening ${target.displayPath}');
@@ -110,6 +179,22 @@ Future<FileSaveTarget> reopenFileSaveTarget(FileSaveTarget target) async {
     fileDescriptor: await android_channel.openFileForWritingAndroid(uri: target.displayPath),
     displayPath: target.displayPath,
   );
+}
+
+/// Moves a file from [sourcePath] to [destinationPath], falling back to copy +
+/// delete when crossing filesystem boundaries (e.g. app cache to SD card).
+Future<void> _moveFile(String sourcePath, String destinationPath) async {
+  final source = File(sourcePath);
+  try {
+    await source.rename(destinationPath);
+  } on FileSystemException {
+    await source.copy(destinationPath);
+    try {
+      await source.delete();
+    } catch (e) {
+      _logger.warning('Could not delete temporary cached file $sourcePath', e);
+    }
+  }
 }
 
 /// Moves a file that has been written to the cache directory into the
@@ -134,18 +219,18 @@ Future<(bool, String?)> saveCachedFileToGallery({
     isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
   } on GalException catch (e) {
     _logger.warning('Could not save to gallery (${e.type.name}), moving to destination directory', e);
-
+    final resolvedDestination = destinationDirectory.startsWith('content://')
+        ? (ContentUriHelper.tryConvertToFilePath(destinationDirectory) ?? destinationDirectory)
+        : destinationDirectory;
     final (fallbackPath, _, _) = await digestFilePathAndPrepareDirectory(
-      parentDirectory: destinationDirectory,
+      parentDirectory: resolvedDestination,
       fileName: fileName,
       createdDirectories: createdDirectories,
     );
-
     _logger.info('Moving file from $cachedPath to $fallbackPath');
-    await File(cachedPath).rename(fallbackPath);
+    await _moveFile(cachedPath, fallbackPath);
     return (false, fallbackPath);
   }
-
   try {
     await File(cachedPath).delete();
   } catch (e) {
@@ -169,7 +254,6 @@ Future<(bool, String?)> saveCachedFileToGallery({
 /// destination.
 List<String> sanitizeRelativeName(String fileName) {
   final parts = p.split(fileName);
-
   final components = <String>[];
   for (final part in parts) {
     // `p.split` keeps the root of an absolute name ('/', 'C:\\', ...) as the
@@ -184,12 +268,10 @@ List<String> sanitizeRelativeName(String fileName) {
     }
     components.add(rust_filename.sanitizeFileName(name: part));
   }
-
   // Everything collapsed, e.g. the name was empty or just '.'.
   if (components.isEmpty) {
     components.add(rust_filename.sanitizeFileName(name: ''));
   }
-
   return components;
 }
 
@@ -206,7 +288,11 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
     final String documentUri;
     if (fileName.contains('/')) {
       try {
-        await android_channel.createMissingDirectoriesAndroid(parentUri: parentDirectory, fileName: fileName, createdDirectories: createdDirectories);
+        await android_channel.createMissingDirectoriesAndroid(
+          parentUri: parentDirectory,
+          fileName: fileName,
+          createdDirectories: createdDirectories,
+        );
       } catch (e) {
         _logger.warning('Could not create missing directories', e);
       }
@@ -224,7 +310,6 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
 
   final actualFileName = components.last;
   final dir = p.joinAll([parentDirectory, ...components.take(components.length - 1)]);
-
   if (components.length > 1) {
     // Second gate: the components above cannot escape on their own, but the
     // resulting directory is what is about to be created.
