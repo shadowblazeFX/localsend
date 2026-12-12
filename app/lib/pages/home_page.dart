@@ -4,6 +4,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/config/theme.dart';
+import 'package:localsend_app/gen/assets.gen.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/tabs/files_tab.dart';
@@ -143,14 +144,9 @@ class _HomePageState extends State<HomePage> with Refena {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              width: 32,
-                              height: 32,
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primary,
-                                borderRadius: BorderRadius.circular(9),
-                              ),
-                              child: const Icon(Icons.wifi_tethering_rounded, color: Colors.white, size: 18),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(9),
+                              child: Assets.img.logo128.image(width: 32, height: 32),
                             ),
                             if (sizingInformation.isDesktop) ...[
                               const SizedBox(width: 10),

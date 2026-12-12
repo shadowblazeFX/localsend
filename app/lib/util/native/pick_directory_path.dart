@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:file_selector/file_selector.dart' as file_selector;
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/pages/fluffy_picker_page.dart';
@@ -41,8 +40,8 @@ Future<String?> pickDirectoryPathSystem() async {
     return await android_channel.pickDirectoryPathAndroid();
   }
 
-  if (checkPlatform([TargetPlatform.android, TargetPlatform.iOS])) {
-    return await FilePicker.getDirectoryPath();
+  if (checkPlatform([TargetPlatform.android])) {
+    return await android_channel.pickDirectoryPathAndroid();
   } else {
     return await file_selector.getDirectoryPath();
   }

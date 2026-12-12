@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
-import 'package:localsend_app/pages/apk_picker_page.dart';
 import 'package:localsend_app/pages/fluffy_picker_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -41,7 +40,6 @@ enum FilePickerOption {
   folder(Icons.folder),
   media(Icons.image),
   text(Icons.subject),
-  app(Icons.apps),
   clipboard(Icons.paste)
   ;
 
@@ -59,8 +57,6 @@ enum FilePickerOption {
         return t.sendTab.picker.media;
       case FilePickerOption.text:
         return t.sendTab.picker.text;
-      case FilePickerOption.app:
-        return t.sendTab.picker.app;
       case FilePickerOption.clipboard:
         return t.sendTab.picker.clipboard;
     }
@@ -87,7 +83,6 @@ enum FilePickerOption {
         FilePickerOption.clipboard,
         FilePickerOption.text,
         FilePickerOption.folder,
-        FilePickerOption.app,
       ];
     } else {
       // Desktop
@@ -132,10 +127,6 @@ class PickFileAction extends AsyncGlobalAction {
         // ignore: use_build_context_synchronously
         await _pickClipboard(context, ref);
         break;
-      case FilePickerOption.app:
-        // ignore: use_build_context_synchronously
-        await _pickApp(context);
-        break;
     }
   }
 
@@ -175,7 +166,7 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
               ),
             );
       } catch (e) {
-        _logger.warning('Failed to add files from Fluffy picker', e);
+        _logger.warning('Failed to add files from Beam picker', e);
       } finally {
         if (Routerino.context.mounted) {
           Routerino.context.popUntilRoot();
@@ -262,7 +253,7 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
     try {
       await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath));
     } catch (e) {
-      _logger.warning('Failed to add directory from Fluffy picker', e);
+      _logger.warning('Failed to add directory from Beam picker', e);
       if (context.mounted) {
         await showDialog(context: context, builder: (_) => const NoPermissionDialog());
       }
@@ -448,10 +439,6 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
   );
 }
 
-Future<void> _pickApp(BuildContext context) async {
-  // Currently, only Android APK
-  await context.push(() => const ApkPickerPage());
-}
 
 extension on int {
   String get twoDigitString => toString().padLeft(2, '0');

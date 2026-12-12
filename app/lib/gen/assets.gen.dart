@@ -35,21 +35,17 @@ class $AssetsImgGen {
   /// File path: assets/img/logo-512.png
   AssetGenImage get logo512 => const AssetGenImage('assets/img/logo-512.png');
 
-  /// File path: assets/img/logo.ico
-  String get logo => 'assets/img/logo.ico';
-
   /// List of all assets
-  List<dynamic> get values => [logo128, logo256, logo32Black, logo32White, logo32, logo512White, logo512, logo];
+  List<AssetGenImage> get values => [logo128, logo256, logo32Black, logo32White, logo32, logo512White, logo512];
 }
 
 class Assets {
   const Assets._();
 
-  static const String changelog = 'assets/CHANGELOG.md';
   static const $AssetsImgGen img = $AssetsImgGen();
 
   /// List of all assets
-  static List<String> get values => [changelog];
+  static List<String> get values => [];
 }
 
 class AssetGenImage {

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
+import 'package:localsend_app/gen/assets.gen.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
 import 'package:localsend_app/pages/home_page.dart';
@@ -335,14 +336,9 @@ class _ReceiveTabState extends State<ReceiveTab> with Refena {
             Row(
               children: [
                 if (sizing.isMobile) ...[
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: cs.primary,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.wifi_tethering_rounded, color: Colors.white, size: 17),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Assets.img.logo128.image(width: 30, height: 30),
                   ),
                   const SizedBox(width: 9),
                   Text(

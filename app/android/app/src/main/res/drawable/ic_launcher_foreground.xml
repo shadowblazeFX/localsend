@@ -3,24 +3,34 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-  <group android:scaleX="0.09070312"
-      android:scaleY="0.09070312"
-      android:translateX="7.56"
-      android:translateY="7.56">
-    <path
-        android:pathData="M512,512m-287,0a287,287 0,1 1,574 0a287,287 0,1 1,-574 0"
-        android:strokeWidth="50"
-        android:fillColor="#00000000"
-        android:strokeColor="#008080"
-        android:strokeLineCap="round"/>
-    <path
-        android:pathData="M512,512m-185,0a185,185 0,1 1,370 0a185,185 0,1 1,-370 0"
-        android:strokeWidth="50"
-        android:fillColor="#00000000"
-        android:strokeColor="#008080"
-        android:strokeLineCap="round"/>
-    <path
-        android:pathData="M512,512m-100,0a100,100 0,1 1,200 0a100,100 0,1 1,-200 0"
-        android:fillColor="#008080"/>
-  </group>
+  <!-- Center Beam Core -->
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M54,48.2 A5.8,5.8 0 1,0 54,59.8 A5.8,5.8 0 1,0 54,48.2 Z" />
+  <!-- Inner Broadcast Arcs -->
+  <path
+      android:fillColor="#00000000"
+      android:strokeColor="#FFFFFF"
+      android:strokeWidth="4.6"
+      android:strokeLineCap="round"
+      android:pathData="M43.4,44.4 A14.2,14.2 0 0,0 43.4,63.6" />
+  <path
+      android:fillColor="#00000000"
+      android:strokeColor="#FFFFFF"
+      android:strokeWidth="4.6"
+      android:strokeLineCap="round"
+      android:pathData="M64.6,44.4 A14.2,14.2 0 0,1 64.6,63.6" />
+  <!-- Outer Broadcast Arcs -->
+  <path
+      android:fillColor="#00000000"
+      android:strokeColor="#FFFFFF"
+      android:strokeWidth="4.6"
+      android:strokeLineCap="round"
+      android:pathData="M36.8,37.8 A23.6,23.6 0 0,0 36.8,70.2" />
+  <path
+      android:fillColor="#00000000"
+      android:strokeColor="#FFFFFF"
+      android:strokeWidth="4.6"
+      android:strokeLineCap="round"
+      android:pathData="M71.2,37.8 A23.6,23.6 0 0,1 71.2,70.2" />
 </vector>

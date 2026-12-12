@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag name (e.g. v1.2)'
+        description: 'Release tag name (e.g. v2.0)'
         required: true
-        default: 'v1.2'
+        default: 'v2.0'
         type: string
       publish_release:
         description: 'Publish GitHub Release with APKs'
@@ -25,7 +25,7 @@ env:
 
 jobs:
   build_and_release_apk:
-    name: Build & Release Android APK
+    name: Build & Release Beam APK
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -39,13 +39,10 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
           else
-            TAG="v1.2"
+            TAG="v2.0"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Release tag: $TAG"
-
-      - name: Remove proprietary dependencies
-        run: sh support/scripts/remove_proprietary_dependencies.sh
 
       - name: Configure Android signing keystore
         env:
@@ -59,67 +56,37 @@ jobs:
             echo "$KEY_STORE" | base64 -di > secrets/android-keystore.jks
           else
             echo "Generating release signing keystore..."
-            keytool -genkey -v \
+            keytool -genkeypair -v \
               -keystore secrets/android-keystore.jks \
-              -storetype PKCS12 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -alias localsend_fluffy \
-              -storepass localsendfluffy123 \
-              -keypass localsendfluffy123 \
-              -dname "CN=LocalSend Fluffy, OU=Mobile, O=shadowblazeFX, L=Global, S=Global, C=US"
-            cat <<EOK > app/android/key.properties
-          storePassword=localsendfluffy123
-          keyPassword=localsendfluffy123
-          keyAlias=localsend_fluffy
-          storeFile=${{ github.workspace }}/secrets/android-keystore.jks
-          EOK
+              -alias beam-release \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass beamrelease2026 -keypass beamrelease2026 \
+              -dname "CN=Beam, OU=Mobile, O=Beam, L=Cloud, S=Cloud, C=US"
+            cat <<EOF > app/android/key.properties
+          storePassword=beamrelease2026
+          keyPassword=beamrelease2026
+          keyAlias=beam-release
+          storeFile=../../secrets/android-keystore.jks
+          EOF
           fi
 
-      - name: Configure Gradle Maven Central mirror (avoid 429 rate limits)
+      - name: Configure Gradle Maven Central mirror (avoid 429)
         run: |
           mkdir -p ~/.gradle/init.d
           cat <<'EOI' > ~/.gradle/init.d/maven-mirror.gradle
-          def mirrorUri = URI.create("https://maven-central.storage-download.googleapis.com/maven2")
           def redirectCentral = { repos ->
+            def gcsUrl = "https://maven-central.storage-download.googleapis.com/maven2"
             repos.all { repo ->
-              if (repo instanceof MavenArtifactRepository && repo.url != null && (repo.url.toString().contains("repo.maven.apache.org") || repo.url.toString().contains("repo1.maven.org") || repo.url.toString().contains("jcenter.bintray.com"))) {
-                repo.url = mirrorUri
+              if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                def u = repo.url.toString()
+                if (u.contains("repo.maven.apache.org/maven2") || u.contains("repo1.maven.org/maven2") || u.contains("jcenter.bintray.com")) {
+                  repo.url = uri(gcsUrl)
+                }
               }
-            }
-          }
-          beforeSettings { settings ->
-            settings.pluginManagement.repositories {
-              maven {
-                name = "GoogleMavenCentralMirror"
-                url = mirrorUri
-              }
-              gradlePluginPortal()
-              google()
-            }
-            settings.dependencyResolutionManagement.repositories {
-              maven {
-                name = "GoogleMavenCentralMirror"
-                url = mirrorUri
-              }
-              google()
             }
           }
           settingsEvaluated { settings ->
-            def pmRepos = settings.pluginManagement.repositories
-            def pmMirror = pmRepos.findByName("GoogleMavenCentralMirror")
-            if (pmMirror != null) {
-              pmRepos.remove(pmMirror)
-              pmRepos.addFirst(pmMirror)
-            }
-            redirectCentral(pmRepos)
             def drmRepos = settings.dependencyResolutionManagement.repositories
-            def drmMirror = drmRepos.findByName("GoogleMavenCentralMirror")
-            if (drmMirror != null) {
-              drmRepos.remove(drmMirror)
-              drmRepos.addFirst(drmMirror)
-            }
             redirectCentral(drmRepos)
           }
           allprojects {
@@ -154,52 +121,35 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      - name: Analyze File Manager integration
+      - name: Full Dart Static Analysis (Bug Audit)
         working-directory: app
         run: |
-          flutter analyze \
-            lib/config/theme.dart \
-            lib/pages/home_page.dart \
-            lib/pages/tabs/receive_tab.dart \
-            lib/pages/tabs/send_tab.dart \
-            lib/pages/tabs/send_tab_vm.dart \
-            lib/pages/fluffy_picker_page.dart \
-            lib/pages/tabs/files_tab.dart \
-            lib/pages/tabs/settings_tab.dart \
-            lib/pages/receive_options_page.dart \
-            lib/provider/files_tab_provider.dart \
-            lib/util/file_manager/ \
-            lib/util/native/pick_directory_path.dart \
-            lib/util/native/open_folder.dart \
-            lib/util/native/open_file.dart \
-            lib/util/native/file_picker.dart
+          flutter analyze lib
           cd ../packages/localsend_isolates
-          flutter analyze \
-            lib/util/content_uri_helper.dart \
-            lib/src/task/server/file_saver.dart
+          flutter analyze lib/util/content_uri_helper.dart lib/src/task/server/file_saver.dart
 
-      - name: Build Universal Release APK
+      - name: Build Split-per-ABI Release APKs (Compressed & Obfuscated)
         working-directory: app
-        run: flutter build apk --release --split-debug-info=build/app/outputs/symbols
+        run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/app/outputs/symbols --tree-shake-icons
 
-      - name: Build Split-per-ABI Release APKs
+      - name: Build Universal Release APK (Compressed & Obfuscated)
         working-directory: app
-        run: flutter build apk --release --split-per-abi --split-debug-info=build/app/outputs/symbols
+        run: flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols --tree-shake-icons
 
       - name: Package release APKs
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           mkdir -p release-apks
-          cp app/build/app/outputs/flutter-apk/app-release.apk "release-apks/LocalSend-Fluffy-${TAG}-universal.apk"
-          cp app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release-apks/LocalSend-Fluffy-${TAG}-arm64-v8a.apk"
-          cp app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "release-apks/LocalSend-Fluffy-${TAG}-armeabi-v7a.apk"
-          cp app/build/app/outputs/flutter-apk/app-x86_64-release.apk "release-apks/LocalSend-Fluffy-${TAG}-x86_64.apk"
+          cp app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release-apks/Beam-${TAG}-arm64-v8a.apk"
+          cp app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "release-apks/Beam-${TAG}-armeabi-v7a.apk"
+          cp app/build/app/outputs/flutter-apk/app-x86_64-release.apk "release-apks/Beam-${TAG}-x86_64.apk"
+          cp app/build/app/outputs/flutter-apk/app-release.apk "release-apks/Beam-${TAG}-universal.apk"
           ls -lh release-apks/
 
       - name: Upload APK build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: localsend-fluffy-apks-${{ steps.meta.outputs.tag }}
+          name: beam-apks-${{ steps.meta.outputs.tag }}
           path: release-apks/*.apk
 
       - name: Publish GitHub Release
@@ -209,31 +159,19 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: Beam ${{ steps.meta.outputs.tag }}
           body: |
-            ## Beam ${{ steps.meta.outputs.tag }} (Lightweight File Sharing + Full-Screen File Manager)
+            ## Beam ${{ steps.meta.outputs.tag }} — Ultra-Lightweight File Transfer & Full-Screen File Manager
 
-            Combined **Local File Transfer (LocalSend)** + **File Manager & Archive Explorer (Fluffy)** for Android phones, tablets, and Android TV.
+            A fast, clean, standalone local Wi-Fi file sharing and full-screen file manager app for Android phones, tablets, and Android TV.
 
             ### What's New in ${{ steps.meta.outputs.tag }}
-            - **Concept 02 • Beam Minimalist UI**: Ultra-clean light theme (`#F6F8FB` canvas, crisp white cards, Beam Royal Blue accent), TV + Mobile responsive Dashboard with Direct QR & Connect Code, Linear Active Transfer bar, Quick File Categories, and Recent Activity.
-            - **Full-Screen File Manager (No Share Button)**: Edge-to-edge full-screen file & archive explorer with zero inline share buttons and instant Home/Back navigation.
-            - **Faster 1-Tap Sharing**: Tap any nearby device on Home or Send to pick files and send immediately without intermediate dialogs or tab switching.
-            - **Lightweight & Faster Build**: Removed slow spinning/fade animations, donation bloat, and stripped Dart debug symbols (`--split-debug-info`) for smaller, snappier APKs.
-            - **Fix Android ExternalStorageProvider PERMISSION_DENIED**: Eliminated SAF permission denials when saving to SD card folders or legacy `content://` destinations by using direct writable paths via Fluffy All Files Access and adding automatic direct-file fallbacks in Android native handlers.
-            - **Built-in Fluffy Folder & File Picker**: "Save to folder" in Settings & Receive Options, plus Send File/Folder pickers now open directly inside Fluffy — no external file manager app required!
-            - **Built-in Open Folder**: Tapping "Open folder" or "Show in folder" after receiving files opens the destination folder directly inside the Fluffy **Files** tab with the received file highlighted.
-            - **Android Back Navigation & Background Archive Isolates**: Pressing Back inside Fluffy navigates up folders/archives instead of exiting the app, and archive decode/ZIP creation runs in background Dart isolates.
-            - **Writability Check & Permissions**: Verifies write access when selecting custom Save to folder destinations and prompts for Android 11+ All Files Access cleanly.
-            - **Refined Material 3 UI**: Interactive clickable breadcrumbs, color-coded file-type squircle badges, redesigned grid cards with quick-send buttons, Archive banner card, and Properties bottom sheet with one-tap path & SHA-256 copy.
-
-            ### Highlights
-            - **Integrated Files Tab**: Browse internal storage, Downloads, Documents, Media folders, and removable SD storage.
-            - **Fluffy Archive Explorer**: Open `.zip`, `.apk`, `.jar`, `.tar`, `.tgz`, `.tbz2`, and `.txz` archives directly like folders, search inside archives, extract all or selected entries with path-traversal protection, and create AES-256 encrypted ZIP archives.
-            - **One-Tap Transfer**: Send any file, folder, multi-selection, or entry inside an archive directly over local Wi-Fi via LocalSend.
-            - **Full File Operations**: Recursive search across subfolders, multi-select copy/move/paste, rename, create folder, delete, and SHA-256 file properties.
+            - **Ultra-Lightweight Under-10MB Build**: Compressed native libraries (`useLegacyPackaging`), Rust LTO/size/strip optimization (`opt-level = "z"`), R8 code & resource shrinking, obfuscated & tree-shaken Flutter build, and removal of 58 unused locales, Ubuntu fonts, in-app purchases, and redundant pickers.
+            - **Full Beam Rebrand & Custom App Icon**: Brand-new Beam royal blue adaptive vector icon, Android TV banner, QuickTile icon, standalone package ID (`com.shadowblazefx.beam`), and completely clean UI with zero legacy names, changelogs, or clutter.
+            - **Full-Screen File Manager & Archive Explorer**: Edge-to-edge full-screen file manager (no share button clutter) with ZIP/TAR/APK virtual archive browsing, extraction, AES-256 ZIP creation, recursive search, and SHA-256 properties.
+            - **Fast 1-Tap Local Transfers**: Direct QR & Connect Code dashboard, instant 1-tap nearby device sending, and reliable Android storage saving without SAF permission errors.
 
             ### Downloads
-            - `LocalSend-Fluffy-${{ steps.meta.outputs.tag }}-universal.apk` — Works on all Android devices
-            - `LocalSend-Fluffy-${{ steps.meta.outputs.tag }}-arm64-v8a.apk` — Modern 64-bit ARM phones & TVs (recommended)
-            - `LocalSend-Fluffy-${{ steps.meta.outputs.tag }}-armeabi-v7a.apk` — 32-bit ARM devices
-            - `LocalSend-Fluffy-${{ steps.meta.outputs.tag }}-x86_64.apk` — x86_64 emulators & Chromebooks
+            - `Beam-${{ steps.meta.outputs.tag }}-arm64-v8a.apk` — Modern 64-bit ARM phones & Android TV (recommended, ultra-lightweight)
+            - `Beam-${{ steps.meta.outputs.tag }}-armeabi-v7a.apk` — 32-bit ARM devices
+            - `Beam-${{ steps.meta.outputs.tag }}-x86_64.apk` — x86_64 tablets, Chromebooks & emulators
+            - `Beam-${{ steps.meta.outputs.tag }}-universal.apk` — All architectures combined
           files: release-apks/*.apk

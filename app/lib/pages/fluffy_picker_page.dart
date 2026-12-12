@@ -31,7 +31,7 @@ class FluffyPickerResult {
   });
 }
 
-/// Built-in Fluffy Folder & File Picker so LocalSend never needs an external file manager app.
+/// Built-in Beam Folder & File Picker.
 class FluffyPickerPage extends StatefulWidget {
   final FluffyPickerMode mode;
   final String title;
@@ -481,7 +481,7 @@ class _FluffyPickerPageState extends State<FluffyPickerPage> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Grant All Files Access so Fluffy can browse and save to any folder.',
+                          'Grant All Files Access so Beam can browse and save to any folder.',
                           style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSecondaryContainer),
                         ),
                       ),
